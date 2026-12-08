@@ -4,7 +4,7 @@ module.exports = {
       name: "VA_AccountIntel",
       script: "dist/server.cjs",
       cwd: "C:\\Users\\IHP\\Desktop\\aiaccountintelligence",
-      instances: 1,
+      exec_mode: "fork",
       autorestart: true,
       env: {
         NODE_ENV: "production",
