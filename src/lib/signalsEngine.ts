@@ -37,7 +37,7 @@ export const LEADERSHIP_EMAILS = [
 
 /**
  * Derives a clean email address from an owner string
- * e.g. "Sarah Jenkins (Enterprise Sales Director)" -> "sarah.jenkins@indushealthplus.com"
+ * e.g. "Samarth Patki (Indus Health Plus)" -> "samarth.patki@indushealthplus.com"
  */
 export function deriveOwnerEmail(owner: string, createdByEmail?: string): string {
   if (owner) {

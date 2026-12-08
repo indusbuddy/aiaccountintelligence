@@ -36,6 +36,8 @@ export const AccountDetailsScreen: React.FC = () => {
   const [selectedDepth, setSelectedDepth] = useState<ResearchDepthType>('Standard');
   const [selectedPackageRate, setSelectedPackageRate] = useState<number>(2500);
   const [coveragePercent, setCoveragePercent] = useState<number>(60);
+  const [activeCommTab, setActiveCommTab] = useState<'email' | 'linkedin' | 'agenda' | 'discovery'>('email');
+  const [commCopied, setCommCopied] = useState(false);
 
   // Find the selected account
   const account = accounts.find(a => a.id === selectedAccountId);
@@ -1722,8 +1724,8 @@ export const AccountDetailsScreen: React.FC = () => {
                       <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                         <h3 className="text-sm font-bold text-[#091540]">Wellness & Engagement Budget</h3>
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${wb?.sourceType === 'Disclosed in Report'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-amber-50 text-amber-700'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-700'
                           }`}>
                           {wb?.sourceType || 'AI Benchmark Estimate'}
                         </span>
@@ -1768,8 +1770,8 @@ export const AccountDetailsScreen: React.FC = () => {
                                 type="button"
                                 onClick={() => setSelectedPackageRate(pkg.rate)}
                                 className={`p-2 rounded-lg border text-center cursor-pointer transition-all ${selectedPackageRate === pkg.rate
-                                    ? 'bg-[#091540] text-white border-[#091540]'
-                                    : 'bg-slate-50 text-gray-700 border-gray-200 hover:bg-slate-100'
+                                  ? 'bg-[#091540] text-white border-[#091540]'
+                                  : 'bg-slate-50 text-gray-700 border-gray-200 hover:bg-slate-100'
                                   }`}
                               >
                                 <span className="block font-bold text-[11px]">{pkg.label}</span>
@@ -1836,10 +1838,10 @@ export const AccountDetailsScreen: React.FC = () => {
                               </td>
                               <td className="py-3 px-4">
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${c.decisionPower === 'High'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : c.decisionPower === 'Medium'
-                                      ? 'bg-amber-50 text-amber-700'
-                                      : 'bg-slate-100 text-slate-600'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : c.decisionPower === 'Medium'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-slate-100 text-slate-600'
                                   }`}>
                                   {c.decisionPower}
                                 </span>
@@ -2082,108 +2084,155 @@ export const AccountDetailsScreen: React.FC = () => {
         )}
 
         {/* ======================================================== ENGAGE & COMMS TAB */}
-        {currentDetailSubTab === 'communication' && (
-          <div className="space-y-6 animate-fade-in">
-            {/* Header explanation block */}
-            <div className="p-6 bg-slate-50 rounded-xl border border-slate-100">
-              <h3 className="text-sm font-bold text-[#091540] flex items-center gap-2">
-                <Lucide.Compass className="w-4.5 h-4.5 text-[#2563FF]" />
-                Interactive Client Alignment Generator
-              </h3>
-              <p className="text-xs text-gray-500 mt-1.5 max-w-3xl leading-relaxed font-semibold">
-                This workbench personalizes email, discovery scripts, and meeting schedules based on compiled organizational friction.
-                {account.researchStatus !== 'Completed' && (
-                  <span className="text-rose-600 block mt-1 font-bold">
-                    ⚠️ Research must be set to 'Completed' to synthesize fully personalized briefing materials.
-                  </span>
-                )}
-              </p>
-            </div>
+        {currentDetailSubTab === 'communication' && (() => {
+          const orchComm = orchestratedResearches[account.id]?.data;
+          const headcountStr = orchComm?.headcountDistribution?.totalEmployees || orchComm?.company?.employees || 'your workforce';
+          const hrContact = orchComm?.hrOrgStructure?.keyContacts?.[0]?.name;
+          const recipientName = hrContact && hrContact !== 'Unknown' ? hrContact : 'HR & Employee Wellbeing Leader';
+          const ownerName = account.owner?.trim() ? account.owner.split('(')[0].trim() : 'Corporate Wellness Team';
 
-            {/* Mapped templates */}
-            {account.researchStatus !== 'Completed' ? (
-              <div className="text-center py-12 bg-white border border-gray-100 rounded-2xl">
-                <Lucide.MailOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                <p className="text-xs font-bold text-gray-700">AI Personalization Unavailable</p>
-                <p className="text-[10px] text-gray-400 mt-1 mb-4">Complete research to auto-generate personalized cold emails, discovery briefs, and agendas.</p>
-                <button
-                  onClick={() => triggerResearch(account.id, account.researchDepth)}
-                  className="px-4 py-1.5 text-xs font-semibold text-white bg-[#091540] hover:bg-[#1a2d7c] rounded-lg shadow-sm"
-                >
-                  Start Research Now
-                </button>
+          const commDrafts: Record<'email' | 'linkedin' | 'agenda' | 'discovery', string> = {
+            email: `Subject: Preventive Healthcare & Employee Wellness Partnership for ${account.name}
+
+Dear ${recipientName},
+
+I reviewed ${account.name}'s workforce footprint (${headcountStr}) in the ${account.industry} sector and your focus on employee health and wellbeing.
+
+At Indus Health Plus, we partner with leading enterprises to deliver end-to-end corporate preventive healthcare—covering Pre-Employment Medical Checks, Annual Health Check-Ups, Onsite Diagnostic & Vaccination Camps, and Digital Health Risk Assessments.
+
+We would welcome a brief 15-minute call next Tuesday at 11:00 AM IST to share how our pan-India diagnostic network can support ${account.name}'s HR and Benefits team.
+
+Warm regards,
+
+${ownerName}
+Indus Health Plus — Corporate Wellness`,
+            linkedin: `Hi ${recipientName},
+
+Great following ${account.name}'s people and workplace initiatives across ${account.industry}.
+
+At Indus Health Plus, we help HR and Benefits leaders streamline multi-city Pre-Employment Medicals, Annual Health Check-Ups, and Onsite Wellness Camps—improving turnaround times and boosting employee participation.
+
+Would love to share a quick corporate wellness benchmark tailored for ${account.name}.
+
+Best regards,
+${ownerName}`,
+            agenda: `# Corporate Wellness Alignment Session — ${account.name}
+Workforce Scale: ${headcountStr}
+
+1. 00:00 - 00:10 | Workforce Health & Location Footprint Review
+2. 00:10 - 00:25 | Pre-Employment & Annual Health Check-Up SLA Audit
+3. 00:25 - 00:45 | Onsite Health Camps & Digital HRA Engagement Plan
+4. 00:45 - 01:00 | Package Tier Fit & Pilot Branch Next Steps`,
+            discovery: `## HR & Corporate Wellness Discovery Questions — ${account.name}
+
+1. How is your workforce (${headcountStr}) distributed across offices/branches, and how are health benefits standardized?
+2. What is your current process and turnaround time for pre-employment fit-to-work medical checks?
+3. When is your annual health check-up renewal window, and what employee participation rate are you seeing?
+4. Do you currently organize onsite health camps (eye, dental, blood, vaccination) at your campuses?
+5. What are your primary KPIs for employee wellness investments this year?`
+          };
+
+          const activeDraftText = commDrafts[activeCommTab];
+
+          return (
+            <div className="space-y-6 animate-fade-in">
+              {/* Header explanation block */}
+              <div className="p-6 bg-slate-50 rounded-xl border border-slate-100">
+                <h3 className="text-sm font-bold text-[#091540] flex items-center gap-2">
+                  <Lucide.Compass className="w-4.5 h-4.5 text-[#2563FF]" />
+                  Corporate Health &amp; Wellness Outreach Generator
+                </h3>
+                <p className="text-xs text-gray-500 mt-1.5 max-w-3xl leading-relaxed font-semibold">
+                  Personalizes HR outreach emails, LinkedIn frames, wellness session agendas, and discovery scripts using researched headcount, health check-up, and HR contact data.
+                  {account.researchStatus !== 'Completed' && (
+                    <span className="text-rose-600 block mt-1 font-bold">
+                      ⚠️ Research must be set to 'Completed' to synthesize fully personalized briefing materials.
+                    </span>
+                  )}
+                </p>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Left hand list of engagement categories */}
-                <div className="lg:col-span-1 space-y-3">
-                  {[
-                    { key: 'email', label: 'Cold Outreach Pitch', desc: 'Enterprise-aligned email pitch for Judson Althoff.', icon: 'MailOpen' },
-                    { key: 'linkedin', label: 'InMail Short Frame', desc: 'Brief conversational LinkedIn frame.', icon: 'Linkedin' },
-                    { key: 'agenda', label: 'Co-Innovation Workshop', desc: '2-hour customized alignment schedule.', icon: 'Presentation' },
-                    { key: 'discovery', label: 'Discovery Question Stack', desc: 'Pre-mapped diagnostic script.', icon: 'HelpCircle' }
-                  ].map((com, i) => {
-                    const Icon = Lucide[com.icon as keyof typeof Lucide] as React.ComponentType<{ className?: string }>;
-                    return (
-                      <div
-                        key={i}
-                        className="p-4 bg-white hover:bg-slate-50 border border-gray-100 rounded-xl cursor-pointer shadow-xs hover:border-blue-200 transition-all flex items-start gap-3"
-                      >
-                        <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
-                          {Icon && <Icon className="w-4 h-4" />}
-                        </div>
-                        <div className="min-w-0">
-                          <h4 className="text-xs font-bold text-gray-900">{com.label}</h4>
-                          <p className="text-[10px] text-gray-400 mt-0.5 font-medium line-clamp-1">{com.desc}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
+
+              {/* Mapped templates */}
+              {account.researchStatus !== 'Completed' ? (
+                <div className="text-center py-12 bg-white border border-gray-100 rounded-2xl">
+                  <Lucide.MailOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                  <p className="text-xs font-bold text-gray-700">AI Personalization Unavailable</p>
+                  <p className="text-[10px] text-gray-400 mt-1 mb-4">Complete research to auto-generate personalized HR outreach emails, wellness briefs, and agendas.</p>
+                  <button
+                    onClick={() => triggerResearch(account.id, account.researchDepth)}
+                    className="px-4 py-1.5 text-xs font-semibold text-white bg-[#091540] hover:bg-[#1a2d7c] rounded-lg shadow-sm cursor-pointer"
+                  >
+                    Start Research Now
+                  </button>
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  {/* Left hand list of engagement categories */}
+                  <div className="lg:col-span-1 space-y-3">
+                    {[
+                      { key: 'email' as const, label: 'HR & Wellness Cold Pitch', desc: `Tailored email for ${recipientName}.`, icon: 'MailOpen' },
+                      { key: 'linkedin' as const, label: 'LinkedIn Short Frame', desc: 'Brief conversational HR/C&B outreach.', icon: 'Linkedin' },
+                      { key: 'agenda' as const, label: 'Wellness Alignment Session', desc: '60-minute corporate health agenda.', icon: 'Presentation' },
+                      { key: 'discovery' as const, label: 'HR Discovery Question Stack', desc: 'Check-up, camp & budget questions.', icon: 'HelpCircle' }
+                    ].map((com) => {
+                      const Icon = Lucide[com.icon as keyof typeof Lucide] as React.ComponentType<{ className?: string }>;
+                      const isSelected = activeCommTab === com.key;
+                      return (
+                        <div
+                          key={com.key}
+                          onClick={() => setActiveCommTab(com.key)}
+                          className={`p-4 border rounded-xl cursor-pointer shadow-xs transition-all flex items-start gap-3 ${isSelected
+                              ? 'bg-[#091540] text-white border-[#091540]'
+                              : 'bg-white hover:bg-slate-50 border-gray-100 hover:border-blue-200'
+                            }`}
+                        >
+                          <div className={`p-2 rounded-lg ${isSelected ? 'bg-white/10 text-white' : 'bg-blue-50 text-blue-600'}`}>
+                            {Icon && <Icon className="w-4 h-4" />}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className={`text-xs font-bold ${isSelected ? 'text-white' : 'text-gray-900'}`}>{com.label}</h4>
+                            <p className={`text-[10px] mt-0.5 font-medium line-clamp-1 ${isSelected ? 'text-slate-300' : 'text-gray-400'}`}>{com.desc}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                {/* Right hand interactive preview panel */}
-                <div className="lg:col-span-2">
-                  <div className="bg-white border border-gray-150 rounded-xl shadow-sm p-6 space-y-4">
-                    <div className="flex items-center justify-between border-b border-gray-50 pb-3">
-                      <div>
-                        <span className="text-[9px] uppercase font-bold tracking-wider text-[#2563FF] bg-blue-50 border border-blue-100 px-2 py-0.5 rounded">
-                          AI Formulated Outreach
-                        </span>
-                        <h4 className="text-xs font-black text-gray-400 uppercase tracking-wider mt-2">Personalized Draft Preview</h4>
+                  {/* Right hand interactive preview panel */}
+                  <div className="lg:col-span-2">
+                    <div className="bg-white border border-gray-150 rounded-xl shadow-sm p-6 space-y-4">
+                      <div className="flex items-center justify-between border-b border-gray-50 pb-3">
+                        <div>
+                          <span className="text-[9px] uppercase font-bold tracking-wider text-[#2563FF] bg-blue-50 border border-blue-100 px-2 py-0.5 rounded">
+                            Corporate Healthcare Outreach
+                          </span>
+                          <h4 className="text-xs font-black text-gray-400 uppercase tracking-wider mt-2">Personalized Draft Preview</h4>
+                        </div>
+                        <button
+                          onClick={() => {
+                            navigator.clipboard?.writeText(activeDraftText);
+                            setCommCopied(true);
+                            setTimeout(() => setCommCopied(false), 2000);
+                          }}
+                          className="px-3 py-1.5 text-[11px] font-bold text-gray-600 hover:text-gray-900 border border-gray-200 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1 cursor-pointer"
+                        >
+                          {commCopied ? <Lucide.Check className="w-3 h-3 text-emerald-600" /> : <Lucide.Copy className="w-3 h-3" />}
+                          {commCopied ? 'Copied!' : 'Copy Text'}
+                        </button>
                       </div>
-                      <button
-                        onClick={() => alert('Template text copied to clip board')}
-                        className="px-3 py-1.5 text-[11px] font-bold text-gray-600 hover:text-gray-900 border border-gray-200 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1 cursor-pointer"
-                      >
-                        <Lucide.Copy className="w-3 h-3" />
-                        Copy Text
-                      </button>
-                    </div>
 
-                    <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 max-h-[350px] overflow-y-auto">
-                      <pre className="text-xs font-mono font-medium text-gray-700 whitespace-pre-wrap leading-relaxed">
-                        {`Subject: Co-Innovating on GenAI: Accelerating ${account.name}'s Strategic Roadmap
-
-Dear Judson Althoff,
-
-I recently reviewed your strategic priorities for scaling enterprise AI adoption through Microsoft Cloud, and it is clear that ${account.name} is leading the frontier in driving enterprise digitization.
-
-At Indus Health Plus, we specialize in high-impact AI accelerators that align directly with ${account.industry} leaders. Specifically, we see a massive opportunity for ${account.name} to leverage our pre-built modules for Cross-Industry GenAI Advisory which would address current challenges in high compute costs of running state-of-the-art LLMs.
-
-We have compiled a briefing paper mapping our capabilities specifically to your current initiatives. Do you have 15 minutes next Tuesday at 10:00 AM CST for a brief introductory discussion?
-
-Sincerely,
-
-${account.owner}
-Indus Health Plus Account Intelligence`}
-                      </pre>
+                      <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 max-h-[350px] overflow-y-auto">
+                        <pre className="text-xs font-mono font-medium text-gray-700 whitespace-pre-wrap leading-relaxed">
+                          {activeDraftText}
+                        </pre>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
 
         {/* ======================================================== ACTIVITY LOGS TAB */}
         {currentDetailSubTab === 'activity' && (

@@ -5,7 +5,6 @@
 
 import express from "express";
 import path from "path";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import { connectMongo } from "./src/db/mongo.ts";
@@ -43,9 +42,32 @@ import { sendSignalDigestEmail, getEmailConfigSummary } from "./src/lib/emailSer
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || "127.0.0.1";
 
-app.use(express.json());
+// Trust Nginx reverse proxy headers & harden Express defaults
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
+
+app.use(express.json({ limit: "5mb" }));
+app.use(express.urlencoded({ extended: true, limit: "5mb" }));
+
+// Lightweight health check for PM2 / Nginx / local verification (no secrets exposed)
+app.get("/api/health", (_req, res) => {
+  res.json({
+    status: "ok",
+    uptime: Math.floor(process.uptime()),
+    mongodb: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+    env: process.env.NODE_ENV || "development",
+  });
+});
 
 // Helper function to execute Gemini API calls with retries and robust fallback models
 async function generateContentWithRetryAndFallback(
@@ -1573,31 +1595,31 @@ async function seedInitialDatabaseData() {
     const tasks: Promise<any>[] = [];
 
     if ((await AccountModel.countDocuments()) === 0) {
-      tasks.push(AccountModel.insertMany(INITIAL_ACCOUNTS.map(a => ({ ...a, sharedWith: a.sharedWith || [] })), { ordered: false }).catch(() => {}));
+      tasks.push(AccountModel.insertMany(INITIAL_ACCOUNTS.map(a => ({ ...a, sharedWith: a.sharedWith || [] })), { ordered: false }).catch(() => { }));
     }
     if ((await StakeholderModel.countDocuments()) === 0) {
-      tasks.push(StakeholderModel.insertMany(INITIAL_STAKEHOLDERS, { ordered: false }).catch(() => {}));
+      tasks.push(StakeholderModel.insertMany(INITIAL_STAKEHOLDERS, { ordered: false }).catch(() => { }));
     }
     if ((await OpportunityModel.countDocuments()) === 0) {
-      tasks.push(OpportunityModel.insertMany(MOCK_OPPORTUNITIES, { ordered: false }).catch(() => {}));
+      tasks.push(OpportunityModel.insertMany(MOCK_OPPORTUNITIES, { ordered: false }).catch(() => { }));
     }
     if ((await DocumentModel.countDocuments()) === 0) {
-      tasks.push(DocumentModel.insertMany(MOCK_DOCUMENTS, { ordered: false }).catch(() => {}));
+      tasks.push(DocumentModel.insertMany(MOCK_DOCUMENTS, { ordered: false }).catch(() => { }));
     }
     if ((await TemplateModel.countDocuments()) === 0) {
-      tasks.push(TemplateModel.insertMany(INITIAL_TEMPLATES, { ordered: false }).catch(() => {}));
+      tasks.push(TemplateModel.insertMany(INITIAL_TEMPLATES, { ordered: false }).catch(() => { }));
     }
     if ((await ActivityModel.countDocuments()) === 0) {
-      tasks.push(ActivityModel.insertMany(INITIAL_ACTIVITIES, { ordered: false }).catch(() => {}));
+      tasks.push(ActivityModel.insertMany(INITIAL_ACTIVITIES, { ordered: false }).catch(() => { }));
     }
     if ((await EvidenceModel.countDocuments()) === 0) {
-      tasks.push(EvidenceModel.insertMany(INITIAL_EVIDENCE, { ordered: false }).catch(() => {}));
+      tasks.push(EvidenceModel.insertMany(INITIAL_EVIDENCE, { ordered: false }).catch(() => { }));
     }
     if ((await CustomResearchModel.countDocuments()) === 0) {
-      tasks.push(CustomResearchModel.insertMany(Object.values(MOCK_RESEARCH_TEMPLATES), { ordered: false }).catch(() => {}));
+      tasks.push(CustomResearchModel.insertMany(Object.values(MOCK_RESEARCH_TEMPLATES), { ordered: false }).catch(() => { }));
     }
     if ((await OrchestratedResearchModel.countDocuments()) === 0) {
-      tasks.push(OrchestratedResearchModel.insertMany(Object.values(INITIAL_ORCHESTRATED_RESEARCH), { ordered: false }).catch(() => {}));
+      tasks.push(OrchestratedResearchModel.insertMany(Object.values(INITIAL_ORCHESTRATED_RESEARCH), { ordered: false }).catch(() => { }));
     }
     if ((await SettingModel.countDocuments()) === 0) {
       tasks.push(
@@ -1628,13 +1650,38 @@ async function seedInitialDatabaseData() {
   }
 }
 
+let isServerStarted = false;
+
 async function startServer() {
+  if (isServerStarted) return;
+  isServerStarted = true;
+
+  if (!process.env.GEMINI_API_KEY) {
+    console.warn("[Config Warning] GEMINI_API_KEY is not set. AI research endpoints will return configuration errors.");
+  }
+
   await connectMongo();
   await seedDefaultAllowedUsers();
   await seedInitialDatabaseData();
 
-  // Vite middleware for development
+  // Catch unmatched /api/* routes with JSON 404 before SPA fallback
+  app.use("/api/*", (_req, res) => {
+    res.status(404).json({ error: "API endpoint not found" });
+  });
+
+  // Global Express JSON error handler
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) return next(err);
+    const status = err?.status || err?.statusCode || 500;
+    console.error("[Express Error]", err?.message || err);
+    res.status(status).json({
+      error: status === 413 ? "Request payload too large (5MB limit)." : err?.message || "Internal server error",
+    });
+  });
+
+  // Vite middleware for development only (dynamically imported so production does not load Vite)
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -1643,14 +1690,41 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*", (req, res) => {
+    app.get("*", (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[IAIP Server] Running on http://localhost:${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
+  const httpServer = app.listen(PORT, HOST, () => {
+    console.log(`[IAIP Server] Running on http://${HOST}:${PORT} in ${process.env.NODE_ENV || "development"} mode`);
   });
+
+  const shutdown = async (signal: string) => {
+    console.log(`[IAIP Server] Received ${signal}. Closing HTTP server and MongoDB connection...`);
+    httpServer.close(async () => {
+      try {
+        await mongoose.disconnect();
+        console.log("[MongoDB] Disconnected gracefully.");
+      } catch (err) {
+        console.error("[MongoDB] Error during disconnect:", err);
+      } finally {
+        process.exit(0);
+      }
+    });
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
+
+process.on("unhandledRejection", (reason) => {
+  console.error("[Process] Unhandled Promise Rejection:", reason);
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("[Process] Uncaught Exception:", err);
+  process.exit(1);
+});
 
 startServer();

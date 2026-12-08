@@ -8,7 +8,7 @@ import { useApp } from '../context/AppContext';
 import * as Lucide from 'lucide-react';
 
 export const CommunicationScreen: React.FC = () => {
-  const { accounts, navigate, triggerResearch } = useApp();
+  const { accounts, navigate, orchestratedResearches } = useApp();
 
   // Completed accounts list
   const completedAccounts = accounts.filter(a => a.researchStatus === 'Completed');
@@ -16,6 +16,7 @@ export const CommunicationScreen: React.FC = () => {
   // States
   const [selectedAccId, setSelectedAccId] = useState(completedAccounts[0]?.id || '');
   const [activeTab, setActiveTab] = useState<'email' | 'linkedin' | 'workshop' | 'discovery'>('email');
+  const [copied, setCopied] = useState(false);
 
   const selectedAccount = accounts.find(a => a.id === selectedAccId);
 
@@ -24,109 +25,101 @@ export const CommunicationScreen: React.FC = () => {
     setSelectedAccId(e.target.value);
   };
 
-  // Personalized content compiler (simulated logic)
+  // Personalized content compiler for Corporate Preventive Healthcare & Wellness
   const getPersonalizedContent = () => {
     if (!selectedAccount) return { subject: '', body: '' };
 
     const name = selectedAccount.name;
-    const owner = selectedAccount.owner.split(' ')[0]; // Just first name
+    const owner = selectedAccount.owner?.trim() ? selectedAccount.owner.split('(')[0].trim() : 'Corporate Wellness Team';
     const sector = selectedAccount.industry;
+    const orch = orchestratedResearches[selectedAccount.id]?.data;
+    const headcount = orch?.headcountDistribution?.totalEmployees || orch?.company?.employees || 'your workforce';
+    const primaryHRContact = orch?.hrOrgStructure?.keyContacts?.[0];
+    const contactGreeting = primaryHRContact?.name && primaryHRContact.name !== 'Unknown'
+      ? primaryHRContact.name
+      : 'HR & Employee Wellbeing Leader';
 
-    // Set variable details based on target
-    let strategicGoal = 'driving enterprise transformation';
-    let specificChallenge = 'computational costs';
-    let recommendedService = 'Enterprise AI Strategy Briefing';
-
-    if (selectedAccount.id === 'acc_microsoft') {
-      strategicGoal = 'scaling enterprise AI adoption through Cloud';
-      specificChallenge = 'computational overhead in large scale LLMs';
-      recommendedService = 'Cross-Industry GenAI Advisory';
-    } else if (selectedAccount.id === 'acc_nike') {
-      strategicGoal = 'driving localized predictive inventory allocation models';
-      specificChallenge = 'inventory stock build-up across distribution centers';
-      recommendedService = 'D2C Hyper-Personalization Consulting';
-    } else if (selectedAccount.id === 'acc_tesla') {
-      strategicGoal = 'regulatory clearance for unsupervised Autopilot operations';
-      specificChallenge = 'automated manufacturing lines resource friction';
-      recommendedService = 'Gigafactory Supply Chain Risk Modeling';
-    } else {
-      strategicGoal = 'automating manual workflows across departments';
-      specificChallenge = 'data fragmentation and regulatory audits';
-      recommendedService = 'Process Automation Blueprinting';
-    }
+    const wellnessGoal = orch?.employeeEngagement?.summary
+      ? 'strengthening preventive healthcare and employee wellbeing outcomes'
+      : 'scaling structured preventive health check-ups and workforce wellness';
+    const keyChallenge = orch?.preEmploymentChecks?.required && orch.preEmploymentChecks.required !== 'Unknown'
+      ? 'streamlining pre-employment medical clearances and multi-location annual health check-ups'
+      : 'maximizing employee participation in annual preventive screenings and onsite wellness camps';
+    const recommendedPackage = 'Comprehensive Corporate Preventive Health & Onsite Camp Suite';
 
     switch (activeTab) {
       case 'email':
         return {
-          subject: `Co-Innovating on GenAI: Accelerating ${name}'s Strategic Roadmap`,
-          body: `Dear C-Level Technology Sponsor,
+          subject: `Preventive Healthcare & Employee Wellness Partnership for ${name}`,
+          body: `Dear ${contactGreeting},
 
-I recently reviewed your active strategic priorities for ${strategicGoal}, and it is clear that ${name} is leading the frontier in driving enterprise digitization.
+I reviewed ${name}'s workforce footprint (${headcount}) in the ${sector} sector and your ongoing focus on ${wellnessGoal}.
 
-At Indus Health Plus, we specialize in high-impact AI accelerators that align directly with ${sector} leaders. Specifically, we see a massive opportunity for ${name} to leverage our pre-built modules for ${recommendedService}, which would address current challenges in ${specificChallenge} that we identified.
+At Indus Health Plus, we partner with leading enterprises across India and APAC to deliver end-to-end corporate preventive healthcare—covering Pre-Employment Health Checks, Annual Health Check-Ups, Onsite Diagnostic & Vaccination Camps, and Digital Health Risk Assessments (HRA).
 
-We have compiled a briefing paper mapping our capabilities specifically to your current initiatives. Do you have 15 minutes next Tuesday at 10:00 AM CST for a brief introductory discussion?
+Specifically for ${name}, we see an opportunity to support your HR & C&B teams through our ${recommendedPackage}, helping solve bottlenecks around ${keyChallenge} while providing a unified pan-India diagnostic network.
 
-Sincerely,
+Would you be open to a brief 15-minute introductory call next Tuesday at 11:00 AM IST to share how we structure corporate wellness programs for peer organizations?
+
+Warm regards,
 
 ${owner}
-Indus Health Plus Account Intelligence`
+Indus Health Plus — Corporate Health & Wellness`
         };
 
       case 'linkedin':
         return {
           subject: 'LinkedIn Message',
-          body: `Hi Judson Althoff,
+          body: `Hi ${contactGreeting},
 
-Fascinated by your leadership of ${name}'s push into ${strategicGoal}.
+Great following ${name}'s people and workplace initiatives across ${sector}.
 
-At Indus Health Plus, we recently completed a benchmark of ${sector} digitization models, specifically looking at how custom agents resolve the bottlenecks in ${specificChallenge} you have highlighted.
+At Indus Health Plus, we help HR and Benefits leaders streamline multi-city Pre-Employment Medicals, Annual Health Check-Ups, and Onsite Wellness Camps—improving turnaround times and boosting employee health participation.
 
-I would love to send over our customized findings for ${name} if you are open to a brief exchange of thoughts next week.
+I would love to share a quick corporate wellness benchmark tailored for ${name} if you're open to connecting.
 
-Best,
+Best regards,
 ${owner}`
         };
 
       case 'workshop':
         return {
-          subject: 'Digital Discovery Workshop Agenda',
-          body: `# Digital Discovery & AI Roadmap Alignment Workshop
-## Client: ${name}
+          subject: 'Corporate Health & Wellness Alignment Agenda',
+          body: `# Corporate Preventive Healthcare & Wellness Alignment Session
+## Client: ${name} (${headcount})
 
 ### Objective:
-Align executive sponsors, IT leads, and business unit owners on high-probability generative AI use cases, identifying three concrete pilots.
+Align HR Leadership, Compensation & Benefits, and Medical/EHS teams on preventive health check-up coverage, pre-employment SLA optimization, and onsite wellness camp rollout.
 
 ### Agenda:
-1. **00:00 - 00:15 | Welcome & Context Setting**
-   - Introductions and brief overview of Indus Health Plus's research on ${name}'s ${strategicGoal}.
-2. **00:15 - 00:45 | Technology Landscape Benchmark**
-   - Mapping current systems against high-efficiency modern alternatives in ${sector}.
-3. **00:45 - 01:30 | Co-Innovation Ideation & Brainstorm**
-   - Group breakout to map pain points in ${specificChallenge} and prioritize potential accelerators.
-4. **01:30 - 01:50 | Prioritization Grid (Value vs. Feasibility)**
-   - Plotting identified pilots on the 2x2 roadmap matrix.
-5. **01:50 - 02:00 | Next Steps & Executive Summary**
-   - Defining pilot scopes, timeline, and Proof of Concept (PoC) checkpoints.`
+1. **00:00 - 00:10 | Welcome & Workforce Health Context**
+   - Review ${name}'s multi-location employee footprint and current wellness priorities in ${sector}.
+2. **00:10 - 00:25 | Pre-Employment & Annual Check-Up Audit**
+   - Benchmarking diagnostic turnaround times, test panels, and employee redemption rates.
+3. **00:25 - 00:45 | Onsite Health Camps & Engagement Roadmap**
+   - Designing quarterly onsite blood, dental, eye, and vaccination drives alongside digital HRA engagement.
+4. **00:45 - 01:00 | Package Structuring & Next Steps**
+   - Reviewing tiered Indus Health Plus corporate packages, per-employee budget fit, and pilot branch selection.`
         };
 
       case 'discovery':
         return {
-          subject: 'Discovery Interview Questions',
-          body: `## Diagnostic Discovery Script for ${name} Key Sponsors
+          subject: 'HR & Corporate Wellness Discovery Script',
+          body: `## HR & Wellness Discovery Script for ${name}
 
 ### Opening Framing (5 mins)
-- Build rapport; acknowledge their recent work or company updates.
-- State goal: "We want to understand the active operational friction points in internal systems to ensure any future pilot is highly targeted."
+- Acknowledge ${name}'s workforce scale (${headcount}) and employee engagement focus.
+- State goal: "We want to understand how your HR and Benefits teams currently manage preventive health check-ups and onsite wellness across offices."
 
-### Core Discovery Questions (25 mins)
-1. "Regarding your focus on ${strategicGoal}, what has been the primary barrier to accelerating internal adoption?"
-2. "We identified ${specificChallenge} as a potential friction point in our industry research. How is that currently manifesting inside your team's workflow?"
-3. "If you could automate or inject intelligence into a single process in the next 30 days with zero friction, which would it be?"
+### Core Discovery Questions (20 mins)
+1. **Headcount & Locations**: "How is your workforce distributed across corporate offices, branches, and plants, and how are health benefits standardized across locations?"
+2. **Pre-Employment Screening**: "What is your current process and turnaround time for pre-employment fit-to-work medical checks during onboarding?"
+3. **Annual Health Check-Ups**: "When is your annual health check-up cycle/renewal window, and what participation rate are you seeing with your current diagnostic partner?"
+4. **Onsite Health Camps**: "Do you currently run onsite health camps (eye, dental, blood, vaccination) or doctor-on-site programs at your campuses?"
+5. **Wellness Budget & Outcomes**: "What are your key KPIs for employee wellness spend—reducing absenteeism, early risk detection, or higher benefit utilization?"
 
-### Alignment & Solution Mapping (15 mins)
-- Map their responses live to Indus Health Plus's ${recommendedService}.
-- Describe high-level success story of a peer organization.`
+### Solution Alignment (10 mins)
+- Map responses to Indus Health Plus's ${recommendedPackage} and propose a single-location pilot or annual camp calendar.`
         };
     }
   };
@@ -137,9 +130,9 @@ Align executive sponsors, IT leads, and business unit owners on high-probability
     <div id="comms-workbench-page" className="space-y-6 animate-fade-in">
       {/* Page Header */}
       <div className="border-b border-gray-100 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-[#091540] sm:text-3xl">Engagement & Communication Workbench</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-[#091540] sm:text-3xl">Corporate Wellness Outreach Workbench</h1>
         <p className="mt-1.5 text-sm text-gray-500">
-          Synthesize personalized, C-level corporate messaging and discovery agendas pre-aligned to target company structures.
+          Synthesize personalized HR &amp; wellness outreach emails, LinkedIn frames, and discovery agendas tailored to target company workforce profiles.
         </p>
       </div>
 
@@ -184,10 +177,10 @@ Align executive sponsors, IT leads, and business unit owners on high-probability
             {/* Category Sidebar */}
             <div className="lg:col-span-1 space-y-2">
               {[
-                { id: 'email', label: 'C-Suite Cold Pitch', desc: 'Personalized cold email pitch.', icon: 'MailOpen' },
-                { id: 'linkedin', label: 'LinkedIn Short Frame', desc: 'Direct conversational outreach.', icon: 'Linkedin' },
-                { id: 'workshop', label: 'Co-Innovation Agenda', desc: 'Custom 2-hour alignment schedule.', icon: 'Presentation' },
-                { id: 'discovery', label: 'Diagnostic Script', desc: 'Core discovery interview structure.', icon: 'HelpCircle' }
+                { id: 'email', label: 'HR & Wellness Cold Pitch', desc: 'Personalized corporate health email.', icon: 'MailOpen' },
+                { id: 'linkedin', label: 'LinkedIn Short Frame', desc: 'Direct HR/C&B outreach note.', icon: 'Linkedin' },
+                { id: 'workshop', label: 'Wellness Alignment Agenda', desc: '60-min corporate health review.', icon: 'Presentation' },
+                { id: 'discovery', label: 'HR Discovery Script', desc: 'Health checkup & camp questions.', icon: 'HelpCircle' }
               ].map((tab) => {
                 const Icon = Lucide[tab.icon as keyof typeof Lucide] as React.ComponentType<{ className?: string }>;
                 const isCurrent = activeTab === tab.id;
@@ -196,8 +189,8 @@ Align executive sponsors, IT leads, and business unit owners on high-probability
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id as any)}
                     className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 ${isCurrent
-                        ? 'border-[#091540] bg-[#091540] text-white shadow-xs'
-                        : 'border-gray-100 bg-white hover:bg-slate-50 text-gray-500 hover:text-gray-900'
+                      ? 'border-[#091540] bg-[#091540] text-white shadow-xs'
+                      : 'border-gray-100 bg-white hover:bg-slate-50 text-gray-500 hover:text-gray-900'
                       }`}
                   >
                     <div className={`p-2 rounded-lg ${isCurrent ? 'bg-white/10 text-white' : 'bg-blue-50 text-blue-600'}`}>
@@ -230,11 +223,16 @@ Align executive sponsors, IT leads, and business unit owners on high-probability
                     </h3>
                   </div>
                   <button
-                    onClick={() => alert('Outreach briefing successfully copied to clipboard')}
+                    onClick={() => {
+                      const text = activeTab === 'email' ? `Subject: ${compiled.subject}\n\n${compiled.body}` : compiled.body;
+                      navigator.clipboard?.writeText(text);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    }}
                     className="px-3.5 py-2 text-xs font-semibold text-gray-600 hover:text-[#091540] border border-gray-200 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
                   >
-                    <Lucide.Copy className="w-3.5 h-3.5" />
-                    Copy Template
+                    {copied ? <Lucide.Check className="w-3.5 h-3.5 text-emerald-600" /> : <Lucide.Copy className="w-3.5 h-3.5" />}
+                    {copied ? 'Copied!' : 'Copy Template'}
                   </button>
                 </div>
 

@@ -749,7 +749,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const account = accountOverride || accounts.find(a => a.id === accountId);
     const accountName = account ? account.name : 'Unknown';
 
-    addActivity('research_started', `Sarah Jenkins triggered ${depth} 11-stage AI Research Pipeline for ${accountName}.`, accountId, accountName);
+    addActivity('research_started', `${user?.displayName || user?.email || 'Account Owner'} triggered ${depth} 11-stage AI Research Pipeline for ${accountName}.`, accountId, accountName);
     addNotification('Research Started', `Executing the 11-stage AI intelligence orchestration pipeline for ${accountName}...`, 'research');
 
     // Initialize all modules to 'Not Started'
@@ -1229,7 +1229,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
 
-    addActivity('research_started', `Sarah Jenkins triggered manual re-run for ${moduleId} module on account.`, accountId);
+    addActivity('research_started', `${user?.displayName || user?.email || 'Account Owner'} triggered manual re-run for ${moduleId} module on account.`, accountId);
 
     setTimeout(() => {
       setOrchestratedResearches(prev => {

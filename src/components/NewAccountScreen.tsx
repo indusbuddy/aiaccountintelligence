@@ -16,10 +16,10 @@ export const NewAccountScreen: React.FC = () => {
     name: '',
     website: '',
     industry: 'Technology & Cloud',
-    country: 'United States',
-    region: 'North America',
+    country: 'India',
+    region: 'APAC',
     priority: 'Medium' as PriorityType,
-    owner: 'Sarah Jenkins (Enterprise Sales Director)',
+    owner: '',
     researchDepth: 'Deep' as ResearchDepthType,
   });
 
@@ -34,7 +34,6 @@ export const NewAccountScreen: React.FC = () => {
       newErrors.website = 'Enter a valid URL (e.g. https://company.com)';
     }
     if (!formData.country.trim()) newErrors.country = 'Country is required';
-    if (!formData.owner.trim()) newErrors.owner = 'Account Owner is required';
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -164,11 +163,11 @@ export const NewAccountScreen: React.FC = () => {
           {/* Account Owner */}
           <div className="col-span-2 sm:col-span-1">
             <label className="text-[11px] uppercase font-bold tracking-wider text-gray-400 block mb-1.5">
-              Account Owner <span className="text-rose-500">*</span>
+              Account Owner
             </label>
             <input
               type="text"
-              placeholder="e.g. Sarah Jenkins"
+              placeholder="Enter Account Owner Name"
               value={formData.owner}
               onChange={(e) => setFormData(prev => ({ ...prev, owner: e.target.value }))}
               className="w-full px-3.5 py-2 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-blue-500 outline-hidden font-medium text-gray-800"
