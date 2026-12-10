@@ -36,6 +36,7 @@ import {
 import { INITIAL_ORCHESTRATED_RESEARCH } from "./src/orchestratedData.ts";
 import mongoose from "mongoose";
 import { requireAuth, AuthRequest } from "./src/middleware/auth.ts";
+import { hashPassword, verifyPassword, signAuthToken, isAdminRole } from "./src/lib/authCrypto.ts";
 import { deriveOwnerEmail } from "./src/lib/signalsEngine.ts";
 import { sendSignalDigestEmail, getEmailConfigSummary } from "./src/lib/emailService.ts";
 
@@ -895,7 +896,7 @@ app.get("/api/sync", requireAuth, async (req: AuthRequest, res) => {
       userEmail === 'balaji.hadole@indushealthplus.com' ||
       userEmail === 'samarth.patki@indushealthplus.com' ||
       userEmail === 'ecomm.indus@gmail.com' ||
-      userRole === 'admin';
+      isAdminRole(userRole);
 
     // 1. Fetch all collections in parallel from MongoDB
     const [
@@ -991,7 +992,7 @@ app.get("/api/sync", requireAuth, async (req: AuthRequest, res) => {
           userEmail === 'balaji.hadole@indushealthplus.com' ||
           userEmail === 'samarth.patki@indushealthplus.com' ||
           userEmail === 'ecomm.indus@gmail.com' ||
-          userRole === 'admin';
+          isAdminRole(userRole);
         if (isLeadership) return true;
 
         // Check explicit recipients array if present
@@ -1094,7 +1095,7 @@ app.post("/api/accounts/:id/share", requireAuth, async (req: AuthRequest, res) =
       userEmail === 'balaji.hadole@indushealthplus.com' ||
       userEmail === 'samarth.patki@indushealthplus.com' ||
       userEmail === 'ecomm.indus@gmail.com' ||
-      userRole === 'admin';
+      isAdminRole(userRole);
 
     const isCreator = currentAccount.userId === req.dbUser.id ||
       (currentAccount.createdByEmail && currentAccount.createdByEmail.toLowerCase() === userEmail);
@@ -1346,16 +1347,90 @@ app.delete("/api/evidence/:id", requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// Access Control & Allowed Users Endpoints
+// Authentication & Access Control Endpoints
+
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    const identifier = String(username || "").toLowerCase().trim();
+    const rawPassword = String(password || "");
+
+    if (!identifier || !rawPassword) {
+      return res.status(400).json({ error: "Username and password are required." });
+    }
+
+    const userRecord: any = await AllowedUserModel.findOne({
+      $or: [{ username: identifier }, { email: identifier }],
+    }).lean();
+
+    if (!userRecord || !userRecord.passwordHash) {
+      return res.status(401).json({ error: "Invalid username or password." });
+    }
+
+    if (userRecord.status !== "active") {
+      return res.status(403).json({ error: "This account has been suspended. Contact your Super Admin." });
+    }
+
+    const isValid = verifyPassword(rawPassword, userRecord.passwordHash);
+    if (!isValid) {
+      return res.status(401).json({ error: "Invalid username or password." });
+    }
+
+    const normalizedUsername = userRecord.username || identifier;
+    const email = (userRecord.email || `${normalizedUsername}@indushealthplus.com`).toLowerCase().trim();
+    const role = userRecord.role || "user";
+    const name = userRecord.name || normalizedUsername;
+    const uid = `user_${userRecord.id}`;
+
+    try {
+      await UserModel.findOneAndUpdate(
+        { uid },
+        { $set: { id: uid, uid, username: normalizedUsername, email, role } },
+        { upsert: true, new: true }
+      );
+    } catch {
+      // Non-fatal sync
+    }
+
+    const token = signAuthToken({
+      sub: userRecord.id,
+      username: normalizedUsername,
+      email,
+      name,
+      role,
+    });
+
+    return res.json({
+      success: true,
+      token,
+      user: {
+        id: uid,
+        uid,
+        username: normalizedUsername,
+        email,
+        name,
+        role,
+      },
+    });
+  } catch (err: any) {
+    console.error("Login error:", err);
+    return res.status(500).json({ error: "Authentication service error." });
+  }
+});
+
+app.post("/api/auth/logout", (_req, res) => {
+  res.json({ success: true });
+});
 
 app.get("/api/auth/me", requireAuth, async (req: AuthRequest, res) => {
   try {
     const email = req.user?.email;
-    const userRole = req.dbUser?.role || 'member';
+    const userRole = req.dbUser?.role || 'user';
     res.json({
       authenticated: true,
       user: req.dbUser,
       email,
+      username: req.user?.username,
       role: userRole
     });
   } catch (err: any) {
@@ -1397,10 +1472,19 @@ app.post("/api/signals/dispatch-email", requireAuth, async (req: AuthRequest, re
   }
 });
 
+function sanitizeAllowedUser(u: any) {
+  if (!u) return u;
+  const { passwordHash: _ph, ...safe } = u;
+  return safe;
+}
+
 app.get("/api/allowed-users", requireAuth, async (req: AuthRequest, res) => {
   try {
+    if (!isAdminRole(req.dbUser?.role)) {
+      return res.status(403).json({ error: "Access denied: Administrator privileges required." });
+    }
     const list = await AllowedUserModel.find().sort({ id: 1 }).lean();
-    res.json(list);
+    res.json(list.map(sanitizeAllowedUser));
   } catch (err: any) {
     console.error("Error fetching allowed users:", err);
     res.status(500).json({ error: err.message });
@@ -1409,47 +1493,53 @@ app.get("/api/allowed-users", requireAuth, async (req: AuthRequest, res) => {
 
 app.post("/api/allowed-users", requireAuth, async (req: AuthRequest, res) => {
   try {
-    if (req.dbUser?.role !== 'admin') {
+    if (!isAdminRole(req.dbUser?.role)) {
       return res.status(403).json({ error: "Access denied: Administrator privileges required to manage team members." });
     }
 
-    const { email, name, role } = req.body;
-    if (!email || !email.includes("@")) {
-      return res.status(400).json({ error: "A valid email address is required." });
+    const { username, password, email, name, role } = req.body;
+    const normalizedUsername = String(username || "").toLowerCase().trim();
+    const normalizedEmail = email
+      ? String(email).toLowerCase().trim()
+      : `${normalizedUsername}@indushealthplus.com`;
+
+    if (!normalizedUsername) {
+      return res.status(400).json({ error: "A valid username is required." });
+    }
+    if (!password || String(password).length < 4) {
+      return res.status(400).json({ error: "A password (minimum 4 characters) is required." });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
-    const currentUserEmail = req.user?.email || "admin";
-
-    const existingUser = await AllowedUserModel.findOne({ email: normalizedEmail }).lean();
-    let savedUser;
-
-    if (existingUser) {
-      savedUser = await AllowedUserModel.findOneAndUpdate(
-        { email: normalizedEmail },
-        {
-          $set: {
-            name: name?.trim() || normalizedEmail.split("@")[0],
-            role: role === "admin" ? "admin" : "member",
-            status: "active",
-          }
-        },
-        { new: true, lean: true }
-      );
-    } else {
-      const maxUser: any = await AllowedUserModel.findOne().sort({ id: -1 }).lean();
-      const nextId = maxUser && typeof maxUser.id === 'number' ? maxUser.id + 1 : 1;
-      savedUser = await AllowedUserModel.create({
-        id: nextId,
-        email: normalizedEmail,
-        name: name?.trim() || normalizedEmail.split("@")[0],
-        role: role === "admin" ? "admin" : "member",
-        status: "active",
-        addedBy: currentUserEmail,
-      });
+    const currentUser = req.user?.username || req.user?.email || "admin";
+    const allowedRoles = ["super_admin", "admin", "user"];
+    const targetRole = allowedRoles.includes(role) ? role : "user";
+    if (targetRole === "super_admin" && req.dbUser?.role !== "super_admin") {
+      return res.status(403).json({ error: "Only a Super Admin can create another Super Admin." });
     }
 
-    res.json({ success: true, user: savedUser });
+    const conflict: any = await AllowedUserModel.findOne({
+      $or: [{ username: normalizedUsername }, { email: normalizedEmail }],
+    }).lean();
+
+    if (conflict) {
+      return res.status(409).json({ error: `Username '${normalizedUsername}' or email '${normalizedEmail}' already exists.` });
+    }
+
+    const maxUser: any = await AllowedUserModel.findOne().sort({ id: -1 }).lean();
+    const nextId = maxUser && typeof maxUser.id === "number" ? maxUser.id + 1 : 1;
+
+    const createdDoc = await AllowedUserModel.create({
+      id: nextId,
+      username: normalizedUsername,
+      passwordHash: hashPassword(String(password)),
+      email: normalizedEmail,
+      name: name?.trim() || normalizedUsername,
+      role: targetRole,
+      status: "active",
+      addedBy: currentUser,
+    });
+
+    res.json({ success: true, user: sanitizeAllowedUser(createdDoc.toObject()) });
   } catch (err: any) {
     console.error("Error adding allowed user:", err);
     res.status(500).json({ error: err.message });
@@ -1458,7 +1548,7 @@ app.post("/api/allowed-users", requireAuth, async (req: AuthRequest, res) => {
 
 app.put("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) => {
   try {
-    if (req.dbUser?.role !== 'admin') {
+    if (!isAdminRole(req.dbUser?.role)) {
       return res.status(403).json({ error: "Access denied: Administrator privileges required to edit team members." });
     }
 
@@ -1467,35 +1557,55 @@ app.put("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) => 
       return res.status(400).json({ error: "Invalid user ID." });
     }
 
-    const { name, email, role, status } = req.body;
+    const { username, password, name, email, role, status } = req.body;
     const targetUser: any = await AllowedUserModel.findOne({ id }).lean();
     if (!targetUser) {
       return res.status(404).json({ error: "User not found." });
     }
 
-    // Protect primary owner from being demoted or suspended or email changed
-    if (targetUser.email.toLowerCase() === "samarth.patki@indushealthplus.com") {
-      if (email && email.toLowerCase().trim() !== "samarth.patki@indushealthplus.com") {
-        return res.status(403).json({ error: "The primary platform owner email address cannot be changed." });
+    // Protect primary super_admin account ('admin') from demotion, suspension, or username change
+    if ((targetUser.username || "").toLowerCase() === "admin") {
+      if (username && String(username).toLowerCase().trim() !== "admin") {
+        return res.status(403).json({ error: "The primary 'admin' username cannot be changed." });
       }
-      if (role && role !== 'admin') {
-        return res.status(403).json({ error: "The primary platform owner cannot be demoted from admin." });
+      if (role && role !== "super_admin") {
+        return res.status(403).json({ error: "The primary 'admin' account cannot be demoted from Super Admin." });
       }
-      if (status && status !== 'active') {
-        return res.status(403).json({ error: "The primary platform owner cannot be suspended." });
+      if (status && status !== "active") {
+        return res.status(403).json({ error: "The primary 'admin' account cannot be suspended." });
       }
     }
 
     const updatePayload: Record<string, any> = {};
-    if (name !== undefined) updatePayload.name = name.trim();
+    if (name !== undefined) updatePayload.name = String(name).trim();
+
+    if (username !== undefined) {
+      const normalizedUsername = String(username).toLowerCase().trim();
+      if (!normalizedUsername) {
+        return res.status(400).json({ error: "Username cannot be empty." });
+      }
+      if (normalizedUsername !== (targetUser.username || "").toLowerCase()) {
+        const conflict = await AllowedUserModel.findOne({ username: normalizedUsername }).lean();
+        if (conflict) {
+          return res.status(409).json({ error: `Username '${normalizedUsername}' is already taken.` });
+        }
+        updatePayload.username = normalizedUsername;
+      }
+    }
+
+    if (password && String(password).trim().length > 0) {
+      if (String(password).length < 4) {
+        return res.status(400).json({ error: "Password must be at least 4 characters." });
+      }
+      updatePayload.passwordHash = hashPassword(String(password));
+    }
 
     if (email !== undefined) {
-      const normalizedEmail = email.toLowerCase().trim();
+      const normalizedEmail = String(email).toLowerCase().trim();
       if (!normalizedEmail || !normalizedEmail.includes("@")) {
         return res.status(400).json({ error: "Please provide a valid email address." });
       }
-      // Check if email has changed and conflicts with another user
-      if (normalizedEmail !== targetUser.email.toLowerCase()) {
+      if (normalizedEmail !== (targetUser.email || "").toLowerCase()) {
         const conflict = await AllowedUserModel.findOne({ email: normalizedEmail }).lean();
         if (conflict) {
           return res.status(409).json({ error: `A user with email ${normalizedEmail} is already registered.` });
@@ -1504,21 +1614,19 @@ app.put("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) => 
       }
     }
 
-    if (role && ['admin', 'member'].includes(role)) {
-      updatePayload.role = role;
-      try {
-        await UserModel.updateMany({ email: targetUser.email }, { $set: { role } });
-      } catch (err) {
-        console.warn("Could not sync role to users collection:", err);
+    if (role && ["super_admin", "admin", "user"].includes(role)) {
+      if (role === "super_admin" && req.dbUser?.role !== "super_admin") {
+        return res.status(403).json({ error: "Only a Super Admin can assign the Super Admin role." });
       }
+      updatePayload.role = role;
     }
 
-    if (status && ['active', 'suspended'].includes(status)) {
+    if (status && ["active", "suspended"].includes(status)) {
       updatePayload.status = status;
     }
 
     if (Object.keys(updatePayload).length === 0) {
-      return res.json({ success: true, user: targetUser });
+      return res.json({ success: true, user: sanitizeAllowedUser(targetUser) });
     }
 
     const updated = await AllowedUserModel.findOneAndUpdate(
@@ -1527,19 +1635,7 @@ app.put("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) => 
       { new: true, lean: true }
     );
 
-    // If email changed, sync in users collection if matching record exists
-    if (updatePayload.email && updatePayload.email !== targetUser.email) {
-      try {
-        await UserModel.updateMany(
-          { email: targetUser.email },
-          { $set: { email: updatePayload.email } }
-        );
-      } catch (err) {
-        console.warn("Could not sync email to users collection:", err);
-      }
-    }
-
-    res.json({ success: true, user: updated });
+    res.json({ success: true, user: sanitizeAllowedUser(updated) });
   } catch (err: any) {
     console.error("Error updating allowed user:", err);
     res.status(500).json({ error: err.message });
@@ -1548,7 +1644,7 @@ app.put("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) => 
 
 app.delete("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) => {
   try {
-    if (req.dbUser?.role !== 'admin') {
+    if (!isAdminRole(req.dbUser?.role)) {
       return res.status(403).json({ error: "Access denied: Administrator privileges required to remove team members." });
     }
 
@@ -1557,10 +1653,10 @@ app.delete("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) 
       return res.status(400).json({ error: "Invalid user ID." });
     }
 
-    // Protect primary admin from deletion
+    // Protect primary super_admin from deletion
     const existing: any = await AllowedUserModel.findOne({ id }).lean();
-    if (existing && existing.email === "samarth.patki@indushealthplus.com") {
-      return res.status(403).json({ error: "The primary platform owner cannot be removed." });
+    if (existing && (existing.username === "admin" || existing.role === "super_admin")) {
+      return res.status(403).json({ error: "The primary Super Admin account cannot be removed." });
     }
 
     await AllowedUserModel.deleteOne({ id });
@@ -1573,17 +1669,56 @@ app.delete("/api/allowed-users/:id", requireAuth, async (req: AuthRequest, res) 
 
 async function seedDefaultAllowedUsers() {
   try {
-    const count = await AllowedUserModel.countDocuments();
-    if (count === 0) {
-      console.log("[Access Control] Seeding initial authorized Indus Health Plus leadership team...");
-      await AllowedUserModel.insertMany([
-        { id: 1, email: 'shailesh.thakare@indushealthplus.com', name: 'Shailesh Thakare', role: 'admin', status: 'active', addedBy: 'system' },
-        { id: 2, email: 'shashaank.d@indushealthplus.com', name: 'Shashaank D', role: 'admin', status: 'active', addedBy: 'system' },
-        { id: 3, email: 'balaji.hadole@indushealthplus.com', name: 'Balaji Hadole', role: 'admin', status: 'active', addedBy: 'system' },
-        { id: 4, email: 'samarth.patki@indushealthplus.com', name: 'Samarth Patki', role: 'admin', status: 'active', addedBy: 'system' },
-        { id: 5, email: 'ecomm.indus@gmail.com', name: 'Indus Admin', role: 'admin', status: 'active', addedBy: 'system' }
-      ]);
-      console.log("[Access Control] Seeded initial authorized users successfully.");
+    const defaultAccounts = [
+      {
+        username: "admin",
+        passwordPlain: "admin@123",
+        email: "admin@indushealthplus.com",
+        name: "Super Administrator",
+        role: "super_admin",
+      },
+      {
+        username: "test",
+        passwordPlain: "test@123",
+        email: "test@indushealthplus.com",
+        name: "Test User",
+        role: "user",
+      },
+    ];
+
+    for (const acc of defaultAccounts) {
+      const existing: any = await AllowedUserModel.findOne({
+        $or: [{ username: acc.username }, { email: acc.email }],
+      }).lean();
+
+      if (!existing) {
+        const maxUser: any = await AllowedUserModel.findOne().sort({ id: -1 }).lean();
+        const nextId = maxUser && typeof maxUser.id === "number" ? maxUser.id + 1 : 1;
+        await AllowedUserModel.create({
+          id: nextId,
+          username: acc.username,
+          passwordHash: hashPassword(acc.passwordPlain),
+          email: acc.email,
+          name: acc.name,
+          role: acc.role,
+          status: "active",
+          addedBy: "system",
+        });
+        console.log(`[Access Control] Seeded default user '${acc.username}' (${acc.role}).`);
+      } else if (!existing.username || !existing.passwordHash) {
+        await AllowedUserModel.updateOne(
+          { id: existing.id },
+          {
+            $set: {
+              username: acc.username,
+              passwordHash: hashPassword(acc.passwordPlain),
+              role: acc.role,
+              status: "active",
+            },
+          }
+        );
+        console.log(`[Access Control] Mapped credentials for '${acc.username}' (${acc.role}).`);
+      }
     }
   } catch (err) {
     console.error("[Access Control] Error verifying allowed users:", err);

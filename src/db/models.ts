@@ -6,24 +6,27 @@ const defaultSchemaOptions = {
   strict: false, // Preserves dynamic nested AI payloads cleanly
 };
 
-// 1. Users Collection (Firebase Auth Synchronization)
+// 1. Users Collection (User Profile Synchronization)
 const userSchema = new Schema(
   {
     id: { type: Schema.Types.Mixed },
     uid: { type: String, required: true, unique: true, index: true },
+    username: { type: String, index: true },
     email: { type: String, required: true, index: true },
-    role: { type: String, default: 'member' },
+    role: { type: String, default: 'user' },
   },
   defaultSchemaOptions
 );
 
-// 1b. Allowed Users Whitelist Collection
+// 1b. Allowed Users Credentials & RBAC Collection
 const allowedUserSchema = new Schema(
   {
     id: { type: Number, required: true, unique: true, index: true },
+    username: { type: String, unique: true, sparse: true, index: true },
+    passwordHash: { type: String },
     email: { type: String, required: true, unique: true, index: true },
     name: { type: String },
-    role: { type: String, required: true, default: 'member' },
+    role: { type: String, required: true, default: 'user' }, // 'super_admin' | 'admin' | 'user'
     status: { type: String, required: true, default: 'active' },
     addedAt: { type: Date, default: Date.now },
     addedBy: { type: String },

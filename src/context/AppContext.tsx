@@ -9,8 +9,6 @@ import {
   PriorityType, ResearchDepthType, ResearchStatusType, OrchestratedResearch, ResearchEvidence,
   BuyingSignal
 } from '../types';
-import { auth, googleAuthProvider, microsoftAuthProvider } from '../lib/firebase';
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   INITIAL_ACCOUNTS, INITIAL_STAKEHOLDERS, MOCK_OPPORTUNITIES,
   MOCK_DOCUMENTS, INITIAL_TEMPLATES, INITIAL_ACTIVITIES, MOCK_RESEARCH_TEMPLATES, INITIAL_EVIDENCE
@@ -92,11 +90,10 @@ interface AppContextType {
   userRole: string;
   allowedUsersList: AllowedUser[];
   fetchAllowedUsers: () => Promise<void>;
-  addAllowedUser: (email: string, name?: string, role?: string) => Promise<boolean>;
-  updateAllowedUser: (id: number, updates: { email?: string; name?: string; role?: 'admin' | 'member'; status?: 'active' | 'suspended' }) => Promise<boolean>;
+  addAllowedUser: (payload: { username: string; password: string; email?: string; name?: string; role?: string }) => Promise<boolean>;
+  updateAllowedUser: (id: number, updates: { username?: string; password?: string; email?: string; name?: string; role?: 'super_admin' | 'admin' | 'user' | 'member'; status?: 'active' | 'suspended' }) => Promise<boolean>;
   removeAllowedUser: (id: number) => Promise<boolean>;
-  signInWithGoogle: () => Promise<void>;
-  signInWithMicrosoft: () => Promise<void>;
+  signInWithCredentials: (username: string, password: string) => Promise<void>;
   signOutUser: () => Promise<void>;
 
   // Signals Refresh & Notification Dispatch
@@ -108,9 +105,10 @@ interface AppContextType {
 
 export interface AllowedUser {
   id: number;
+  username?: string;
   email: string;
   name?: string;
-  role: 'admin' | 'member';
+  role: 'super_admin' | 'admin' | 'user' | 'member';
   status: 'active' | 'suspended';
   addedAt?: string;
   addedBy?: string;
@@ -165,68 +163,105 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isUnauthorized, setIsUnauthorized] = useState<boolean>(false);
-  const [userRole, setUserRole] = useState<string>('member');
+  const [userRole, setUserRole] = useState<string>('user');
   const [allowedUsersList, setAllowedUsersList] = useState<AllowedUser[]>([]);
 
   const clearAuthError = () => setAuthError(null);
 
-  const signInWithGoogle = async () => {
-    if (isSigningIn) {
-      console.log('[Auth] Google Sign-In already in progress, ignoring duplicate call.');
-      return;
-    }
-
-    setIsSigningIn(true);
-    setAuthError(null);
-
+  const syncUserSession = async (token: string, currentUserObj?: any) => {
     try {
-      await signInWithPopup(auth, googleAuthProvider);
-    } catch (error: any) {
-      const errorCode = error?.code || '';
-      // Normal cancellations that happen when user closes the window or replaces a request
-      if (errorCode === 'auth/cancelled-popup-request') {
-        console.log('[Auth] Popup request was replaced by a newer request or cancelled.');
-      } else if (errorCode === 'auth/popup-closed-by-user') {
-        console.log('[Auth] Sign-in popup was closed by user.');
-      } else if (errorCode === 'auth/popup-blocked') {
-        console.warn('[Auth] Sign-in popup was blocked by browser.');
-        setAuthError('Sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
-      } else {
-        console.error('Error signing in with Google:', error);
-        setAuthError(error?.message || 'Failed to authenticate with Google. Please try again.');
+      const res = await fetch('/api/sync', {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (res.status === 401) {
+        localStorage.removeItem('iaip_auth_token');
+        setUser(null);
+        setAuthLoading(false);
+        return false;
       }
-    } finally {
-      setIsSigningIn(false);
+
+      if (res.status === 403) {
+        setIsUnauthorized(true);
+        setAuthLoading(false);
+        return false;
+      }
+
+      if (res.ok) {
+        setIsUnauthorized(false);
+
+        const meRes = await fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${token}` } });
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          if (meData?.role) setUserRole(meData.role);
+          if (meData?.user) setUser(meData.user);
+          else if (currentUserObj) setUser(currentUserObj);
+
+          if (meData?.role === 'super_admin' || meData?.role === 'admin') {
+            fetch('/api/allowed-users', { headers: { 'Authorization': `Bearer ${token}` } })
+              .then(r => r.ok ? r.json() : null)
+              .then(list => {
+                if (Array.isArray(list)) setAllowedUsersList(list);
+              })
+              .catch(() => { });
+          }
+        } else if (currentUserObj) {
+          setUser(currentUserObj);
+        }
+
+        const dbData = await res.json();
+        if (dbData.settings) {
+          setAccounts(dbData.accounts || []);
+          setStakeholders(dbData.stakeholders || []);
+          setOpportunities(dbData.opportunities || []);
+          setDocuments(dbData.documents || []);
+          setTemplates(dbData.templates || []);
+          setActivities(dbData.activities || []);
+          setNotifications(dbData.notifications || []);
+          setEvidence(dbData.evidence || []);
+          setCustomResearches(dbData.customResearches || {});
+          setOrchestratedResearches(dbData.orchestratedResearches || {});
+          setSettings(dbData.settings);
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error("Failed to sync database data:", err);
+      return false;
     }
   };
 
-  const signInWithMicrosoft = async () => {
-    if (isSigningIn) {
-      console.log('[Auth] Microsoft Sign-In already in progress, ignoring duplicate call.');
-      return;
-    }
-
+  const signInWithCredentials = async (username: string, password: string) => {
+    if (isSigningIn) return;
     setIsSigningIn(true);
     setAuthError(null);
 
     try {
-      await signInWithPopup(auth, microsoftAuthProvider);
-    } catch (error: any) {
-      const errorCode = error?.code || '';
-      if (errorCode === 'auth/cancelled-popup-request') {
-        console.log('[Auth] Popup request was replaced by a newer request or cancelled.');
-      } else if (errorCode === 'auth/popup-closed-by-user') {
-        console.log('[Auth] Sign-in popup was closed by user.');
-      } else if (errorCode === 'auth/popup-blocked') {
-        console.warn('[Auth] Sign-in popup was blocked by browser.');
-        setAuthError('Sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
-      } else if (errorCode === 'auth/operation-not-allowed' || errorCode === 'auth/configuration-not-found') {
-        console.error('[Auth] Microsoft identity provider is not enabled in Firebase Console:', error);
-        setAuthError('Microsoft sign-in is not yet enabled in the Firebase Console. An admin must enable Microsoft under Firebase Console > Authentication > Sign-in method.');
-      } else {
-        console.error('Error signing in with Microsoft:', error);
-        setAuthError(error?.message || 'Failed to authenticate with Microsoft. Please try again.');
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAuthError(data.error || 'Invalid username or password.');
+        return;
       }
+
+      if (data.token) {
+        localStorage.setItem('iaip_auth_token', data.token);
+        setUser(data.user);
+        setUserRole(data.user?.role || 'user');
+        setIsUnauthorized(false);
+        await syncUserSession(data.token, data.user);
+      }
+    } catch (error: any) {
+      console.error('Error signing in:', error);
+      setAuthError(error?.message || 'Unable to reach authentication server.');
     } finally {
       setIsSigningIn(false);
     }
@@ -234,25 +269,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOutUser = async () => {
     try {
-      await signOut(auth);
+      const token = localStorage.getItem('iaip_auth_token');
+      if (token) {
+        fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}` }
+        }).catch(() => {});
+      }
+    } finally {
+      localStorage.removeItem('iaip_auth_token');
+      setUser(null);
+      setUserRole('user');
       setIsUnauthorized(false);
       setAuthError(null);
-    } catch (error) {
-      console.error('Error signing out:', error);
     }
   };
 
   const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
-    if (!auth.currentUser) return;
+    const token = localStorage.getItem('iaip_auth_token');
+    if (!token) return;
     try {
-      const token = await auth.currentUser.getIdToken();
       const headers = {
         ...options.headers,
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json'
       };
       const response = await fetch(url, { ...options, headers });
-      if (response.status === 403) {
+      if (response.status === 401) {
+        localStorage.removeItem('iaip_auth_token');
+        setUser(null);
+      } else if (response.status === 403) {
         setIsUnauthorized(true);
       }
       return response;
@@ -273,26 +319,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addAllowedUser = async (email: string, name?: string, role: string = 'member'): Promise<boolean> => {
+  const addAllowedUser = async (payload: {
+    username: string;
+    password: string;
+    email?: string;
+    name?: string;
+    role?: string;
+  }): Promise<boolean> => {
     try {
       const res = await fetchWithAuth('/api/allowed-users', {
         method: 'POST',
-        body: JSON.stringify({ email, name, role })
+        body: JSON.stringify(payload)
       });
       if (res && res.ok) {
         await fetchAllowedUsers();
         return true;
       }
+      if (res) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || `Create failed with status ${res.status}`);
+      }
       return false;
     } catch (err) {
       console.error('Error adding allowed user:', err);
-      return false;
+      throw err;
     }
   };
 
   const updateAllowedUser = async (
     id: number,
-    updates: { email?: string; name?: string; role?: 'admin' | 'member'; status?: 'active' | 'suspended' }
+    updates: { username?: string; password?: string; email?: string; name?: string; role?: 'super_admin' | 'admin' | 'user' | 'member'; status?: 'active' | 'suspended' }
   ): Promise<boolean> => {
     try {
       const res = await fetchWithAuth(`/api/allowed-users/${id}`, {
@@ -331,169 +387,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        try {
-          const token = await currentUser.getIdToken();
-          const res = await fetch('/api/sync', {
-            headers: {
-              'Authorization': `Bearer ${token}`
-            }
-          });
-
-          if (res.status === 403) {
-            setIsUnauthorized(true);
-            setAuthLoading(false);
-            return;
-          }
-
-          if (res.ok) {
-            setIsUnauthorized(false);
-
-            // Fetch User Role & Allowed Users
-            fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${token}` } })
-              .then(r => r.ok ? r.json() : null)
-              .then(d => {
-                if (d?.role) setUserRole(d.role);
-              })
-              .catch(() => { });
-
-            fetch('/api/allowed-users', { headers: { 'Authorization': `Bearer ${token}` } })
-              .then(r => r.ok ? r.json() : null)
-              .then(list => {
-                if (Array.isArray(list)) setAllowedUsersList(list);
-              })
-              .catch(() => { });
-
-            const dbData = await res.json();
-            if (dbData.settings) {
-              // Existing user - sync down from DB
-              setAccounts(dbData.accounts || []);
-              setStakeholders(dbData.stakeholders || []);
-              setOpportunities(dbData.opportunities || []);
-              setDocuments(dbData.documents || []);
-              setTemplates(dbData.templates || []);
-              setActivities(dbData.activities || []);
-              setNotifications(dbData.notifications || []);
-              setEvidence(dbData.evidence || []);
-              setCustomResearches(dbData.customResearches || {});
-              setOrchestratedResearches(dbData.orchestratedResearches || {});
-              setSettings(dbData.settings);
-            } else {
-              // Brand new database/user - push local state up to seed the database
-              const seedData = async () => {
-                try {
-                  // 1. Save Settings
-                  await fetch('/api/settings', {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify(settings)
-                  });
-
-                  // 2. Save Accounts
-                  for (const acc of accounts) {
-                    await fetch('/api/accounts', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(acc)
-                    });
-                  }
-
-                  // 3. Save Stakeholders
-                  for (const stk of stakeholders) {
-                    await fetch('/api/stakeholders', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(stk)
-                    });
-                  }
-
-                  // 4. Save Opportunities
-                  for (const opp of opportunities) {
-                    await fetch('/api/opportunities', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(opp)
-                    });
-                  }
-
-                  // 5. Save Documents
-                  for (const doc of documents) {
-                    await fetch('/api/documents', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(doc)
-                    });
-                  }
-
-                  // 6. Save Templates
-                  for (const temp of templates) {
-                    await fetch('/api/templates', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(temp)
-                    });
-                  }
-
-                  // 7. Save Activities
-                  for (const act of activities) {
-                    await fetch('/api/activities', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(act)
-                    });
-                  }
-
-                  // 8. Save Notifications
-                  for (const notif of notifications) {
-                    await fetch('/api/notifications', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(notif)
-                    });
-                  }
-
-                  // 9. Save Evidence
-                  for (const evItem of evidence) {
-                    await fetch('/api/evidence', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(evItem)
-                    });
-                  }
-
-                  // 10. Save Custom Researches
-                  for (const cr of Object.values(customResearches)) {
-                    await fetch('/api/custom-researches', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(cr)
-                    });
-                  }
-
-                  // 11. Save Orchestrated Researches
-                  for (const or of Object.values(orchestratedResearches)) {
-                    await fetch('/api/orchestrated-researches', {
-                      method: 'POST',
-                      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(or)
-                    });
-                  }
-                } catch (err) {
-                  console.error('Error seeding database:', err);
-                }
-              };
-              seedData();
-            }
-          }
-        } catch (err) {
-          console.error("Failed to sync database data:", err);
-        }
+    const initSession = async () => {
+      const token = localStorage.getItem('iaip_auth_token');
+      if (token) {
+        await syncUserSession(token);
       }
       setAuthLoading(false);
-    });
-    return () => unsubscribe();
+    };
+    initSession();
   }, []);
 
   // Navigation State
@@ -1772,6 +1673,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       userEmail === 'balaji.hadole@indushealthplus.com' ||
       userEmail === 'samarth.patki@indushealthplus.com' ||
       userEmail === 'ecomm.indus@gmail.com' ||
+      userRole === 'super_admin' ||
       userRole === 'admin';
 
     return notifications.filter(n => {
@@ -2129,8 +2031,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addAllowedUser,
       updateAllowedUser,
       removeAllowedUser,
-      signInWithGoogle,
-      signInWithMicrosoft,
+      signInWithCredentials,
       signOutUser,
     }}>
       {children}

@@ -19,38 +19,43 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
     allowedUsersList, addAllowedUser, updateAllowedUser, removeAllowedUser, fetchAllowedUsers
   } = useApp();
 
-  const defaultTab = (initialTab === 'users' && userRole !== 'admin') ? 'general' : initialTab;
+  const isAdmin = userRole === 'super_admin' || userRole === 'admin';
+  const defaultTab = (initialTab === 'users' && !isAdmin) ? 'general' : initialTab;
   const [activeSubTab, setActiveSubTab] = useState<'general' | 'users'>(defaultTab);
 
   // Sync tab if parent navigation changes or if user role changes
   useEffect(() => {
-    if (userRole !== 'admin') {
+    if (!isAdmin) {
       setActiveSubTab('general');
     } else if (initialTab) {
       setActiveSubTab(initialTab);
     }
-  }, [initialTab, userRole]);
+  }, [initialTab, isAdmin]);
 
   const [form, setForm] = useState<AppSettings>({ ...settings });
 
   // New allowed user form state
+  const [newUsername, setNewUsername] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newName, setNewName] = useState('');
-  const [newRole, setNewRole] = useState<'admin' | 'member'>('member');
+  const [newRole, setNewRole] = useState<'super_admin' | 'admin' | 'user'>('user');
   const [showAddUserCard, setShowAddUserCard] = useState(false);
   
   // Dedicated Edit User Modal state
   const [modalUser, setModalUser] = useState<AllowedUser | null>(null);
+  const [modalUsername, setModalUsername] = useState('');
+  const [modalPassword, setModalPassword] = useState('');
   const [modalName, setModalName] = useState('');
   const [modalEmail, setModalEmail] = useState('');
-  const [modalRole, setModalRole] = useState<'admin' | 'member'>('member');
+  const [modalRole, setModalRole] = useState<'super_admin' | 'admin' | 'user' | 'member'>('user');
   const [modalStatus, setModalStatus] = useState<'active' | 'suspended'>('active');
 
   // Inline edit state
   const [inlineEditingUserId, setInlineEditingUserId] = useState<number | null>(null);
   const [inlineName, setInlineName] = useState('');
   const [inlineEmail, setInlineEmail] = useState('');
-  const [inlineRole, setInlineRole] = useState<'admin' | 'member'>('member');
+  const [inlineRole, setInlineRole] = useState<'super_admin' | 'admin' | 'user' | 'member'>('user');
   const [inlineStatus, setInlineStatus] = useState<'active' | 'suspended'>('active');
 
   const [actionLoading, setActionLoading] = useState(false);
@@ -67,19 +72,31 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newEmail || !newEmail.includes('@')) {
-      setActionMessage({ text: 'Please enter a valid email address.', type: 'error' });
+    if (!newUsername.trim()) {
+      setActionMessage({ text: 'Please enter a username.', type: 'error' });
+      return;
+    }
+    if (!newPassword || newPassword.length < 4) {
+      setActionMessage({ text: 'Please enter a password (minimum 4 characters).', type: 'error' });
       return;
     }
     setActionLoading(true);
     setActionMessage(null);
     try {
-      const ok = await addAllowedUser(newEmail.trim().toLowerCase(), newName.trim(), newRole);
+      const ok = await addAllowedUser({
+        username: newUsername.trim().toLowerCase(),
+        password: newPassword,
+        email: newEmail.trim().toLowerCase() || undefined,
+        name: newName.trim() || undefined,
+        role: newRole,
+      });
       if (ok) {
-        setActionMessage({ text: `Granted access to ${newEmail}`, type: 'success' });
+        setActionMessage({ text: `Created user '${newUsername.trim().toLowerCase()}' successfully!`, type: 'success' });
+        setNewUsername('');
+        setNewPassword('');
         setNewEmail('');
         setNewName('');
-        setNewRole('member');
+        setNewRole('user');
         setShowAddUserCard(false);
       } else {
         setActionMessage({ text: 'Failed to add user. Please check your permissions.', type: 'error' });
@@ -95,9 +112,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
   // Open Edit Modal
   const openEditModal = (item: AllowedUser) => {
     setModalUser(item);
+    setModalUsername(item.username || '');
+    setModalPassword('');
     setModalName(item.name || '');
     setModalEmail(item.email || '');
-    setModalRole(item.role || 'member');
+    setModalRole(item.role || 'user');
     setModalStatus(item.status || 'active');
   };
 
@@ -109,20 +128,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
   const handleSaveModalUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalUser) return;
-    if (!modalEmail || !modalEmail.includes('@')) {
-      setActionMessage({ text: 'Please enter a valid email address.', type: 'error' });
+    if (!modalUsername.trim()) {
+      setActionMessage({ text: 'Username cannot be empty.', type: 'error' });
       return;
     }
 
     setActionLoading(true);
     try {
       await updateAllowedUser(modalUser.id, {
+        username: modalUsername.trim().toLowerCase(),
+        ...(modalPassword.trim() ? { password: modalPassword } : {}),
         name: modalName.trim(),
         email: modalEmail.trim().toLowerCase(),
         role: modalRole,
         status: modalStatus,
       });
-      setActionMessage({ text: `User "${modalEmail}" updated successfully!`, type: 'success' });
+      setActionMessage({ text: `User "${modalUsername}" updated successfully!`, type: 'success' });
       setModalUser(null);
     } catch (err: any) {
       setActionMessage({ text: err?.message || 'Failed to update user. Please try again.', type: 'error' });
@@ -134,8 +155,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
 
   // Quick 1-click status toggle
   const handleToggleStatus = async (item: AllowedUser) => {
-    if (item.email === 'samarth.patki@indushealthplus.com') {
-      setActionMessage({ text: 'The primary platform owner cannot be suspended.', type: 'error' });
+    if (item.username === 'admin' || item.role === 'super_admin') {
+      setActionMessage({ text: 'The primary Super Admin cannot be suspended.', type: 'error' });
       setTimeout(() => setActionMessage(null), 3000);
       return;
     }
@@ -160,13 +181,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
 
   // Quick 1-click role toggle
   const handleToggleRole = async (item: AllowedUser) => {
-    if (item.email === 'samarth.patki@indushealthplus.com') {
-      setActionMessage({ text: 'The primary platform owner must remain an Administrator.', type: 'error' });
+    if (item.username === 'admin' || item.role === 'super_admin') {
+      setActionMessage({ text: 'The primary Super Admin role cannot be downgraded.', type: 'error' });
       setTimeout(() => setActionMessage(null), 3000);
       return;
     }
 
-    const nextRole = item.role === 'admin' ? 'member' : 'admin';
+    const nextRole = item.role === 'admin' ? 'user' : 'admin';
     setActionLoading(true);
     try {
       await updateAllowedUser(item.id, {
@@ -220,20 +241,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
     }
   };
 
-  const handleRemoveUser = async (id: number, email: string) => {
-    if (email === 'samarth.patki@indushealthplus.com') {
-      setActionMessage({ text: 'The primary platform owner cannot be removed.', type: 'error' });
+  const handleRemoveUser = async (id: number, label: string) => {
+    if (label === 'admin') {
+      setActionMessage({ text: 'The primary Super Admin cannot be removed.', type: 'error' });
       setTimeout(() => setActionMessage(null), 3000);
       return;
     }
-    if (!confirm(`Are you sure you want to revoke platform access for ${email}?`)) {
+    if (!confirm(`Are you sure you want to revoke platform access for ${label}?`)) {
       return;
     }
     setActionLoading(true);
     try {
       const ok = await removeAllowedUser(id);
       if (ok) {
-        setActionMessage({ text: `Revoked access for ${email}`, type: 'success' });
+        setActionMessage({ text: `Revoked access for ${label}`, type: 'success' });
       } else {
         setActionMessage({ text: 'Failed to remove user.', type: 'error' });
       }
@@ -249,6 +270,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
   const filteredUsers = allowedUsersList.filter(u => {
     const q = searchUserFilter.toLowerCase().trim();
     const matchesSearch = !q || (
+      (u.username && u.username.toLowerCase().includes(q)) ||
       u.email.toLowerCase().includes(q) ||
       (u.name && u.name.toLowerCase().includes(q)) ||
       u.role.toLowerCase().includes(q) ||
@@ -259,14 +281,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
 
     if (userStatusFilter === 'active') return u.status === 'active';
     if (userStatusFilter === 'suspended') return u.status === 'suspended';
-    if (userStatusFilter === 'admin') return u.role === 'admin';
-    if (userStatusFilter === 'member') return u.role === 'member';
+    if (userStatusFilter === 'admin') return u.role === 'super_admin' || u.role === 'admin';
+    if (userStatusFilter === 'member') return u.role === 'user' || u.role === 'member';
     return true;
   });
 
   const activeCount = allowedUsersList.filter(u => u.status === 'active').length;
   const suspendedCount = allowedUsersList.filter(u => u.status === 'suspended').length;
-  const adminCount = allowedUsersList.filter(u => u.role === 'admin').length;
+  const adminCount = allowedUsersList.filter(u => u.role === 'super_admin' || u.role === 'admin').length;
 
   return (
     <div id="settings-page" className="max-w-5xl mx-auto space-y-6 animate-fade-in pb-16">
@@ -296,7 +318,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
 
         {/* Sub-tabs Switcher */}
         <div className="flex bg-slate-100 p-1 rounded-xl self-start sm:self-auto border border-slate-200 shrink-0">
-          {userRole === 'admin' && (
+          {isAdmin && (
             <button
               type="button"
               onClick={() => setActiveSubTab('users')}
@@ -351,7 +373,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
       )}
 
       {/* ======================================================== ACCESS RESTRICTION IF NOT ADMIN */}
-      {activeSubTab === 'users' && userRole !== 'admin' && (
+      {activeSubTab === 'users' && !isAdmin && (
         <div className="p-8 text-center bg-white rounded-2xl border border-gray-200 shadow-sm animate-fade-in">
           <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-3 border border-amber-100">
             <Lucide.ShieldAlert className="w-6 h-6" />
@@ -371,7 +393,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
       )}
 
       {/* ======================================================== TAB 1: USER MANAGEMENT */}
-      {activeSubTab === 'users' && userRole === 'admin' && (
+      {activeSubTab === 'users' && isAdmin && (
         <div className="space-y-6 animate-fade-in">
           
           {/* Top Metric Cards */}
@@ -431,13 +453,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-white flex items-center gap-2">
-                    <span>Google Workspace OAuth & Whitelist Protocol</span>
+                    <span>Database Credentials &amp; Role-Based Access Control</span>
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
                       Live
                     </span>
                   </h2>
                   <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-                    Authentication is passwordless and secured via Google OAuth. To grant or update team members' access, edit their profile below or add their company email. Users sign in seamlessly with their Google Workspace credentials.
+                    Authentication is secured via MongoDB-backed username and password credentials with role-based access control (Super Admin, Admin, and User).
                   </p>
                 </div>
               </div>
@@ -505,27 +527,41 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
 
               <form onSubmit={handleAddUser} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
-                  <div className="md:col-span-5">
+                  <div className="md:col-span-3">
                     <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1">
-                      Google Workspace Email *
+                      Username *
                     </label>
                     <input
-                      type="email"
+                      type="text"
                       required
-                      placeholder="e.g. colleague@company.com"
-                      value={newEmail}
-                      onChange={(e) => setNewEmail(e.target.value)}
+                      placeholder="e.g. jdoe"
+                      value={newUsername}
+                      onChange={(e) => setNewUsername(e.target.value)}
                       className="w-full px-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden text-gray-800 font-mono transition-all"
                     />
                   </div>
 
-                  <div className="md:col-span-4">
+                  <div className="md:col-span-3">
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1">
+                      Password *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      placeholder="Min 4 chars"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden text-gray-800 font-mono transition-all"
+                    />
+                  </div>
+
+                  <div className="md:col-span-3">
                     <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1">
                       Full Name (Optional)
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. Sarah Connor"
+                      placeholder="e.g. Jane Doe"
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
                       className="w-full px-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden text-gray-800 transition-all"
@@ -538,18 +574,32 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                     </label>
                     <select
                       value={newRole}
-                      onChange={(e) => setNewRole(e.target.value as 'admin' | 'member')}
+                      onChange={(e) => setNewRole(e.target.value as 'super_admin' | 'admin' | 'user')}
                       className="w-full px-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden text-gray-800 font-semibold transition-all"
                     >
-                      <option value="member">Member (Standard Access)</option>
-                      <option value="admin">Administrator (Full Admin)</option>
+                      <option value="user">User (Standard Access)</option>
+                      <option value="admin">Admin (Full Access)</option>
+                      {userRole === 'super_admin' && <option value="super_admin">Super Admin</option>}
                     </select>
                   </div>
                 </div>
 
+                <div>
+                  <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1">
+                    Email (Optional)
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="colleague@indushealthplus.com"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden text-gray-800 font-mono transition-all"
+                  />
+                </div>
+
                 <div className="flex items-center justify-between pt-2 border-t border-gray-100">
                   <span className="text-[11px] text-gray-500">
-                    No password required — credentials verified via Google Workspace.
+                    Passwords are securely hashed (scrypt) and stored in MongoDB.
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -561,7 +611,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                     </button>
                     <button
                       type="submit"
-                      disabled={actionLoading || !newEmail}
+                      disabled={actionLoading || !newUsername || !newPassword}
                       className="px-5 py-2.5 bg-[#091540] hover:bg-[#15276e] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-2 cursor-pointer"
                     >
                       {actionLoading ? (
@@ -649,7 +699,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
               ) : (
                 filteredUsers.map((item) => {
                   const isInlineEditing = inlineEditingUserId === item.id;
-                  const isOwner = item.email === 'samarth.patki@indushealthplus.com';
+                  const isOwner = item.username === 'admin' || item.role === 'super_admin';
 
                   return (
                     <div
@@ -705,12 +755,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                               </label>
                               <select
                                 value={inlineRole}
-                                onChange={(e) => setInlineRole(e.target.value as 'admin' | 'member')}
+                                onChange={(e) => setInlineRole(e.target.value as 'super_admin' | 'admin' | 'user' | 'member')}
                                 disabled={isOwner}
                                 className="w-full px-3 py-2 text-xs border border-gray-200 rounded-lg bg-white text-gray-800 outline-hidden focus:ring-1 focus:ring-blue-500 font-semibold disabled:opacity-50"
                               >
-                                <option value="member">Member (Standard)</option>
+                                <option value="user">User (Standard)</option>
                                 <option value="admin">Admin (Full Access)</option>
+                                <option value="super_admin">Super Admin</option>
                               </select>
                             </div>
 
@@ -766,11 +817,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs font-bold text-[#091540] truncate font-mono">
-                                  {item.email}
+                                  {item.username ? `@${item.username}` : item.email}
                                 </span>
+                                {item.username && item.email && (
+                                  <span className="text-[11px] text-gray-400 font-mono truncate">
+                                    ({item.email})
+                                  </span>
+                                )}
                                 {isOwner && (
                                   <span className="px-2 py-0.5 text-[8px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 rounded-full border border-purple-200">
-                                    Platform Owner
+                                    Super Admin
                                   </span>
                                 )}
                               </div>
@@ -912,28 +968,57 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                     </div>
                   </div>
 
+                  {/* Username */}
+                  <div>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1">
+                      Username *
+                    </label>
+                    <div className="relative">
+                      <Lucide.User className="w-4 h-4 absolute left-3 top-3 text-gray-400" />
+                      <input
+                        type="text"
+                        required
+                        disabled={modalUser.username === 'admin'}
+                        placeholder="username"
+                        value={modalUsername}
+                        onChange={(e) => setModalUsername(e.target.value)}
+                        className="w-full pl-9 pr-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden font-mono text-gray-800 disabled:opacity-60"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Reset Password (Optional) */}
+                  <div>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1">
+                      Reset Password (Leave blank to keep existing)
+                    </label>
+                    <div className="relative">
+                      <Lucide.Lock className="w-4 h-4 absolute left-3 top-3 text-gray-400" />
+                      <input
+                        type="password"
+                        placeholder="Enter new password to reset"
+                        value={modalPassword}
+                        onChange={(e) => setModalPassword(e.target.value)}
+                        className="w-full pl-9 pr-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden font-mono text-gray-800"
+                      />
+                    </div>
+                  </div>
+
                   {/* Email Address */}
                   <div>
                     <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1">
-                      Google Workspace Email Address *
+                      Email Address
                     </label>
                     <div className="relative">
                       <Lucide.Mail className="w-4 h-4 absolute left-3 top-3 text-gray-400" />
                       <input
                         type="email"
-                        required
-                        disabled={modalUser.email === 'samarth.patki@indushealthplus.com'}
-                        placeholder="user@company.com"
+                        placeholder="user@indushealthplus.com"
                         value={modalEmail}
                         onChange={(e) => setModalEmail(e.target.value)}
-                        className="w-full pl-9 pr-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden font-mono text-gray-800 disabled:opacity-60"
+                        className="w-full pl-9 pr-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden font-mono text-gray-800"
                       />
                     </div>
-                    {modalUser.email === 'samarth.patki@indushealthplus.com' && (
-                      <p className="text-[10px] text-purple-600 font-semibold mt-1">
-                        Primary account owner email is locked for platform security.
-                      </p>
-                    )}
                   </div>
 
                   {/* Security Role Selector */}
@@ -941,41 +1026,61 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                     <label className="text-[10px] uppercase font-bold tracking-wider text-gray-600 block mb-1.5">
                       Platform Security Role
                     </label>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-3 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => setModalRole('member')}
-                        disabled={modalUser.email === 'samarth.patki@indushealthplus.com'}
+                        onClick={() => setModalRole('user')}
+                        disabled={modalUser.username === 'admin'}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                          modalRole === 'member'
+                          modalRole === 'user' || modalRole === 'member'
                             ? 'border-[#2563FF] bg-blue-50/50 ring-2 ring-blue-500/20'
                             : 'border-gray-200 hover:bg-slate-50'
-                        } ${modalUser.email === 'samarth.patki@indushealthplus.com' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        } ${modalUser.username === 'admin' ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-[#091540]">Member</span>
-                          {modalRole === 'member' && <Lucide.CheckCircle2 className="w-4 h-4 text-[#2563FF]" />}
+                          <span className="text-xs font-bold text-[#091540]">User</span>
+                          {(modalRole === 'user' || modalRole === 'member') && <Lucide.CheckCircle2 className="w-4 h-4 text-[#2563FF]" />}
                         </div>
                         <p className="text-[10px] text-gray-500 mt-1 leading-tight">
-                          Can explore accounts, trigger researches, and access templates.
+                          Standard account &amp; research access.
                         </p>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setModalRole('admin')}
+                        disabled={modalUser.username === 'admin'}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           modalRole === 'admin'
                             ? 'border-[#2563FF] bg-blue-50/50 ring-2 ring-blue-500/20'
                             : 'border-gray-200 hover:bg-slate-50'
-                        }`}
+                        } ${modalUser.username === 'admin' ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-[#091540]">Administrator</span>
+                          <span className="text-xs font-bold text-[#091540]">Admin</span>
                           {modalRole === 'admin' && <Lucide.CheckCircle2 className="w-4 h-4 text-[#2563FF]" />}
                         </div>
                         <p className="text-[10px] text-gray-500 mt-1 leading-tight">
-                          Full admin rights: user management, AI engines, settings, and database.
+                          Manage users, AI engines &amp; settings.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setModalRole('super_admin')}
+                        disabled={userRole !== 'super_admin'}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          modalRole === 'super_admin'
+                            ? 'border-purple-600 bg-purple-50/50 ring-2 ring-purple-500/20'
+                            : 'border-gray-200 hover:bg-slate-50'
+                        } ${userRole !== 'super_admin' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-[#091540]">Super Admin</span>
+                          {modalRole === 'super_admin' && <Lucide.CheckCircle2 className="w-4 h-4 text-purple-600" />}
+                        </div>
+                        <p className="text-[10px] text-gray-500 mt-1 leading-tight">
+                          Highest platform authority.
                         </p>
                       </button>
                     </div>
@@ -1001,19 +1106,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                           {modalStatus === 'active' && <Lucide.CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                         </div>
                         <p className="text-[10px] text-gray-500 mt-1 leading-tight">
-                          Access permitted via Google OAuth sign-in.
+                          Login and API access permitted.
                         </p>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setModalStatus('suspended')}
-                        disabled={modalUser.email === 'samarth.patki@indushealthplus.com'}
+                        disabled={modalUser.username === 'admin'}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           modalStatus === 'suspended'
                             ? 'border-rose-500 bg-rose-50/50 ring-2 ring-rose-500/20'
                             : 'border-gray-200 hover:bg-slate-50'
-                        } ${modalUser.email === 'samarth.patki@indushealthplus.com' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        } ${modalUser.username === 'admin' ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-rose-800">Suspended</span>
@@ -1033,7 +1138,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ initialTab = 'us
                       <span>Password & Credential Protocol</span>
                     </div>
                     <p className="text-[10px] text-gray-500 leading-normal">
-                      Users log in securely using their existing Google Workspace Account credentials. There are no platform passwords to manage, email, or reset.
+                      Credentials are stored in MongoDB with per-user salted scrypt password hashes. Enter a new password above only if you want to reset this user&apos;s password.
                     </p>
                   </div>
 
