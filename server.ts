@@ -4,6 +4,7 @@
  */
 
 import express from "express";
+import fs from "fs";
 import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
@@ -38,7 +39,7 @@ import mongoose from "mongoose";
 import { requireAuth, AuthRequest } from "./src/middleware/auth.ts";
 import { hashPassword, verifyPassword, signAuthToken, isAdminRole } from "./src/lib/authCrypto.ts";
 import { deriveOwnerEmail } from "./src/lib/signalsEngine.ts";
-import { sendSignalDigestEmail, getEmailConfigSummary } from "./src/lib/emailService.ts";
+import { getEmailConfigSummary } from "./src/lib/emailService.ts";
 
 dotenv.config();
 
@@ -57,8 +58,13 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: "5mb" }));
-app.use(express.urlencoded({ extended: true, limit: "5mb" }));
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
+
+const UPLOAD_DIR = path.join(process.cwd(), "folder");
+if (!fs.existsSync(UPLOAD_DIR)) {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+}
 
 // Lightweight health check for PM2 / Nginx / local verification (no secrets exposed)
 app.get("/api/health", (_req, res) => {
@@ -1198,6 +1204,73 @@ app.delete("/api/opportunities/:id", requireAuth, async (req: AuthRequest, res) 
   }
 });
 
+app.post("/api/documents/upload", requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { id, accountId, name, size, type, base64Data } = req.body || {};
+    if (!accountId || !name || !base64Data) {
+      return res.status(400).json({ error: "accountId, name, and base64Data are required." });
+    }
+
+    const cleanBase64 = String(base64Data).includes(",")
+      ? String(base64Data).split(",")[1]
+      : String(base64Data);
+    const buffer = Buffer.from(cleanBase64, "base64");
+
+    const docId = id || `doc_${Date.now()}`;
+    const safeFileName = path.basename(String(name)).replace(/[^a-zA-Z0-9._-]/g, "_");
+    const storedFileName = `${docId}_${safeFileName}`;
+    const filePath = path.join(UPLOAD_DIR, storedFileName);
+
+    fs.writeFileSync(filePath, buffer);
+
+    const docRecord = {
+      id: docId,
+      userId: req.dbUser.id,
+      accountId,
+      name: String(name),
+      size: String(size || `${(buffer.length / 1024).toFixed(1)} KB`),
+      type: String(type || path.extname(String(name)).replace(".", "").toUpperCase() || "FILE"),
+      uploadedAt: new Date().toISOString(),
+      status: "Completed",
+      metadata: {
+        storedFileName,
+        byteLength: buffer.length,
+        uploadedBy: req.user?.username || req.user?.email || "user",
+      },
+    };
+
+    await DocumentModel.findOneAndUpdate({ id: docId }, { $set: docRecord }, { upsert: true });
+    return res.json({ success: true, document: docRecord });
+  } catch (err: any) {
+    console.error("Error uploading document to folder:", err);
+    return res.status(500).json({ error: err.message || "Failed to upload document." });
+  }
+});
+
+app.get("/api/documents/:id/download", requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const docRecord: any = await DocumentModel.findOne({ id: req.params.id }).lean();
+    if (!docRecord) {
+      return res.status(404).json({ error: "Document not found." });
+    }
+
+    const storedFileName = docRecord?.metadata?.storedFileName;
+    if (!storedFileName) {
+      return res.status(404).json({ error: "No stored file found on disk for this document." });
+    }
+
+    const safePath = path.join(UPLOAD_DIR, path.basename(String(storedFileName)));
+    if (!fs.existsSync(safePath)) {
+      return res.status(404).json({ error: "File missing from server folder." });
+    }
+
+    return res.download(safePath, docRecord.name || path.basename(safePath));
+  } catch (err: any) {
+    console.error("Error downloading document:", err);
+    return res.status(500).json({ error: err.message || "Failed to download document." });
+  }
+});
+
 app.post("/api/documents", requireAuth, async (req: AuthRequest, res) => {
   try {
     const data = req.body;
@@ -1212,6 +1285,13 @@ app.post("/api/documents", requireAuth, async (req: AuthRequest, res) => {
 
 app.delete("/api/documents/:id", requireAuth, async (req: AuthRequest, res) => {
   try {
+    const existing: any = await DocumentModel.findOne({ id: req.params.id }).lean();
+    if (existing?.metadata?.storedFileName) {
+      const filePath = path.join(UPLOAD_DIR, path.basename(String(existing.metadata.storedFileName)));
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    }
     await DocumentModel.deleteOne({ id: req.params.id });
     res.json({ success: true });
   } catch (err: any) {
@@ -1457,18 +1537,245 @@ app.get("/api/system-status", requireAuth, async (_req: AuthRequest, res) => {
   }
 });
 
-app.post("/api/signals/dispatch-email", requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const { subject, digestText, accountCount, totalSignalsCount } = req.body;
-    const emailSubject = subject || `Indus Health Plus: ${totalSignalsCount || 0} Market Signal(s) Detected Across ${accountCount || 0} Account(s)`;
-    const result = await sendSignalDigestEmail({
-      subject: emailSubject,
-      text: digestText || 'Market signals refreshed. Please check the Notifications Console in the portal.',
+app.post("/api/signals/refresh", requireAuth, async (req: AuthRequest, res) => {
+  const { accountIds, model } = req.body || {};
+  const activeKey = process.env.GEMINI_API_KEY;
+  const activeModel = model || "gemini-3.5-flash";
+
+  if (!activeKey) {
+    return res.status(500).json({
+      error: "Google Gemini API key is missing on the server. Please ensure GEMINI_API_KEY is configured in your environment.",
+      isConfigError: true,
     });
-    res.json({ success: true, ...result });
+  }
+
+  try {
+    const query = Array.isArray(accountIds) && accountIds.length > 0
+      ? { id: { $in: accountIds } }
+      : {};
+    const targetAccounts = await AccountModel.find(query).lean();
+
+    if (!targetAccounts.length) {
+      return res.status(404).json({ error: "No matching accounts found to refresh." });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: activeKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    const signalSchema = {
+      type: Type.OBJECT,
+      properties: {
+        signals: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              signal: { type: Type.STRING, description: "Concise, factual recent corporate event, hiring expansion, facility launch, CSR wellness update, or HR leadership signal." },
+              urgency: { type: Type.STRING, enum: ["Immediate", "High", "Medium"] },
+              confidence: { type: Type.INTEGER, description: "Confidence percentage 50-99 based on public source quality." },
+              businessImpact: { type: Type.STRING, description: "How Indus Health Plus can pitch Corporate Preventive Health Checkups, Pre-employment Checks, or Onsite Health Camps based on this signal." },
+              evidence: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    source: { type: Type.STRING },
+                    credibility: { type: Type.STRING, enum: ["High", "Medium", "Low"] },
+                  },
+                  required: ["source", "credibility"],
+                },
+              },
+            },
+            required: ["signal", "urgency", "confidence", "businessImpact", "evidence"],
+          },
+        },
+        buyingSignalsScore: { type: Type.INTEGER, description: "Updated buying signals score 50-99." },
+        recentNewsScore: { type: Type.INTEGER, description: "Updated recent news score 50-99." },
+        recommendedScore: { type: Type.INTEGER, description: "Updated overall corporate health opportunity score 50-99." },
+        summary: { type: Type.STRING, description: "1-2 sentence summary of the latest public developments found." },
+      },
+      required: ["signals", "buyingSignalsScore", "recentNewsScore", "recommendedScore", "summary"],
+    };
+
+    const timestamp = new Date().toISOString();
+    const results: any[] = [];
+    const updatedAccounts: any[] = [];
+    const updatedResearches: any[] = [];
+    const createdNotifications: any[] = [];
+    const createdActivities: any[] = [];
+
+    for (const acc of targetAccounts as any[]) {
+      const prompt = `Search the live web for the LATEST recent news, hiring/expansion updates, new offices or manufacturing plants, HR/CHRO leadership changes, CSR/ESG employee wellness initiatives, or annual health checkup / occupational health developments for:
+Company Name: ${acc.name}
+Website/Domain: ${acc.website || "Not provided"}
+Industry: ${acc.industry || "Corporate Enterprise"}
+Region: ${acc.region || "Asia Pacific"}
+
+Return 2 to 4 verified, up-to-date signals relevant to Indus Health Plus (Corporate Preventive Healthcare, Annual Health Checkups, Pre-employment Medicals, Onsite Health Camps, and Employee Wellness Programs). Do NOT invent fake events; only report verifiable public developments.`;
+
+      const { parsedData, groundingSources } = await generateGroundedStructuredContent(ai, {
+        model: activeModel,
+        prompt,
+        systemInstruction: "You are a real-time corporate intelligence analyst for Indus Health Plus. Use Google Search grounding to find the latest verified corporate, HR, expansion, and wellness signals.",
+        responseSchema: signalSchema,
+      });
+
+      const rawSignals = Array.isArray(parsedData?.signals) ? parsedData.signals : [];
+      const fallbackEvidence = groundingSources.slice(0, 2).map((s) => ({
+        source: s.title ? `${s.title} (${s.url})` : s.url,
+        credibility: "High",
+      }));
+
+      const freshSignals = rawSignals.map((sig: any, sigIdx: number) => {
+        const rawEv = Array.isArray(sig.evidence) && sig.evidence.length > 0 ? sig.evidence : [];
+        const enrichedEv = rawEv.map((ev: any, evIdx: number) => {
+          const src = String(ev?.source || "").trim();
+          const hasUrl = /https?:\/\/\S+/i.test(src);
+          const matchedGrounding = groundingSources[sigIdx] || groundingSources[evIdx] || groundingSources[0];
+          return {
+            source: !hasUrl && matchedGrounding?.url ? `${src || matchedGrounding.title} (${matchedGrounding.url})` : src,
+            credibility: ev?.credibility || "High",
+          };
+        }).filter((e: any) => e.source.length > 0);
+
+        return {
+          signal: String(sig.signal || "").trim(),
+          urgency: ["Immediate", "High", "Medium"].includes(sig.urgency) ? sig.urgency : "Medium",
+          confidence: Math.min(99, Math.max(50, Number(sig.confidence) || 75)),
+          businessImpact: String(sig.businessImpact || "").trim(),
+          evidence: enrichedEv.length > 0
+            ? enrichedEv
+            : (fallbackEvidence.length > 0 ? fallbackEvidence : [{ source: "Google Search Grounding", credibility: "Medium" }]),
+        };
+      }).filter((s: any) => s.signal.length > 0);
+
+      const previousScore = Number(acc.opportunityScore) || 70;
+      const newScore = Math.min(99, Math.max(50, Number(parsedData?.recommendedScore) || previousScore));
+      const scoreDelta = newScore - previousScore;
+
+      await AccountModel.updateOne(
+        { id: acc.id },
+        { $set: { opportunityScore: newScore, lastUpdated: timestamp } }
+      );
+      const updatedAccount = { ...acc, opportunityScore: newScore, lastUpdated: timestamp };
+      updatedAccounts.push(updatedAccount);
+
+      const existingOrch: any = await OrchestratedResearchModel.findOne({ accountId: acc.id }).lean();
+      const existingSignals = Array.isArray(existingOrch?.data?.signals) ? existingOrch.data.signals : [];
+      const newSignalTexts = new Set(freshSignals.map((s: any) => s.signal.toLowerCase()));
+      const mergedSignals = [
+        ...freshSignals,
+        ...existingSignals.filter((s: any) => !newSignalTexts.has(String(s.signal || "").toLowerCase())),
+      ];
+
+      const existingSources = Array.isArray(existingOrch?.groundingSources) ? existingOrch.groundingSources : [];
+      const seenUrls = new Set(existingSources.map((s: any) => s.url));
+      const mergedSources = [
+        ...groundingSources.filter((s) => !seenUrls.has(s.url)),
+        ...existingSources,
+      ].slice(0, 20);
+
+      const updatedOrchData = {
+        accountId: acc.id,
+        pipeline: {
+          ...(existingOrch?.pipeline || {}),
+          signals: {
+            id: "signals",
+            name: "Buying Signals",
+            status: "Completed",
+            confidence: Math.min(99, Math.max(50, Number(parsedData?.buyingSignalsScore) || 85)),
+            estimatedDuration: 0,
+            updatedAt: timestamp,
+          },
+        },
+        scoring: {
+          ...(existingOrch?.scoring || {}),
+          overallScore: newScore,
+          factors: {
+            ...(existingOrch?.scoring?.factors || {}),
+            buyingSignals: Math.min(99, Math.max(50, Number(parsedData?.buyingSignalsScore) || 85)),
+            recentNews: Math.min(99, Math.max(50, Number(parsedData?.recentNewsScore) || 80)),
+          },
+        },
+        coverage: existingOrch?.coverage || {
+          website: 85, leadership: 80, products: 80, technology: 75,
+          hiring: 85, annualReport: 75, quarterlyReport: 75,
+          investorPresentation: 70, uploadedDocuments: 50, manualNotes: 50,
+          news: 95, overallScore: 80,
+        },
+        researchQuality: existingOrch?.researchQuality || "A",
+        groundingSources: mergedSources,
+        data: {
+          ...(existingOrch?.data || {}),
+          signals: mergedSignals,
+        },
+      };
+
+      await OrchestratedResearchModel.findOneAndUpdate(
+        { accountId: acc.id },
+        { $set: updatedOrchData },
+        { upsert: true, new: true }
+      );
+      updatedResearches.push(updatedOrchData);
+
+      const notifDoc = {
+        id: `sig_notif_${acc.id}_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+        title: `Signals Updated: ${acc.name}`,
+        description: parsedData?.summary || `Refreshed ${freshSignals.length} live signals via Gemini Search.`,
+        read: false,
+        timestamp,
+        type: "signal",
+        accountId: acc.id,
+        accountName: acc.name,
+      };
+      await NotificationModel.create(notifDoc);
+      createdNotifications.push(notifDoc);
+
+      const actDoc = {
+        id: `act_sig_${acc.id}_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+        type: "evidence_collected",
+        description: `Refreshed live Gemini Search signals for ${acc.name} (${freshSignals.length} new signals, score ${newScore}).`,
+        timestamp,
+        accountId: acc.id,
+        accountName: acc.name,
+      };
+      await ActivityModel.create(actDoc);
+      createdActivities.push(actDoc);
+
+      results.push({
+        accountId: acc.id,
+        accountName: acc.name,
+        newSignals: freshSignals,
+        groundingSources,
+        previousScore,
+        scoreDelta,
+        newScore,
+        summary: parsedData?.summary || `Updated ${freshSignals.length} live signals from Google Search.`,
+        timestamp,
+      });
+    }
+
+    const totalNewSignalsCount = results.reduce((sum, r) => sum + r.newSignals.length, 0);
+
+    res.json({
+      refreshedCount: results.length,
+      totalNewSignalsCount,
+      results,
+      updatedAccounts,
+      updatedResearches,
+      createdNotifications,
+      createdActivities,
+      timestamp,
+    });
   } catch (err: any) {
-    console.error("Error dispatching signal email:", err);
-    res.status(500).json({ error: err.message });
+    console.error("Error refreshing live signals:", err);
+    res.status(500).json({ error: err.message || "Failed to refresh signals via Gemini Search." });
   }
 });
 
@@ -1743,6 +2050,14 @@ async function seedInitialDatabaseData() {
     }
     if ((await TemplateModel.countDocuments()) === 0) {
       tasks.push(TemplateModel.insertMany(INITIAL_TEMPLATES, { ordered: false }).catch(() => { }));
+    } else {
+      // Upgrade legacy GenAI templates in MongoDB to Indus Health Plus corporate healthcare templates
+      const legacyTpl: any = await TemplateModel.findOne({ id: 'tpl_1', name: 'Enterprise GenAI Alignment Pitch' }).lean();
+      if (legacyTpl) {
+        for (const tpl of INITIAL_TEMPLATES) {
+          tasks.push(TemplateModel.findOneAndUpdate({ id: tpl.id }, { $set: tpl }, { upsert: true }));
+        }
+      }
     }
     if ((await ActivityModel.countDocuments()) === 0) {
       tasks.push(ActivityModel.insertMany(INITIAL_ACTIVITIES, { ordered: false }).catch(() => { }));

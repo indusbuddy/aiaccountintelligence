@@ -10,7 +10,8 @@ import { Document } from '../types';
 interface FileUploaderProps {
   id: string;
   documents: Document[];
-  onUpload: (file: { name: string; size: string; type: string }) => void;
+  onUpload: (file: { name: string; size: string; type: string; base64Data?: string }) => void;
+  onDownload?: (doc: Document) => void;
   onDelete: (id: string) => void;
 }
 
@@ -18,6 +19,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
   id,
   documents,
   onUpload,
+  onDownload,
   onDelete
 }) => {
   const [isDragActive, setIsDragActive] = useState(false);
@@ -35,10 +37,15 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
 
   const processFile = (file: File) => {
     const fileExtension = file.name.split('.').pop()?.toUpperCase() || '';
-    const allowedExtensions = ['PDF', 'DOCX', 'DOC', 'PPT', 'PPTX'];
+    const allowedExtensions = ['PDF', 'DOCX', 'DOC', 'PPT', 'PPTX', 'TXT', 'CSV', 'XLSX', 'XLS'];
     
     if (!allowedExtensions.includes(fileExtension)) {
-      alert(`Invalid file format. Please upload PDF, DOCX, or PPT documents.`);
+      alert('Invalid file format. Please upload PDF, DOCX, PPT, TXT, CSV, or Excel documents.');
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      alert('File exceeds the 10MB upload limit.');
       return;
     }
 
@@ -48,11 +55,16 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
       sizeStr = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
     }
 
-    onUpload({
-      name: file.name,
-      size: sizeStr,
-      type: fileExtension
-    });
+    const reader = new FileReader();
+    reader.onload = () => {
+      onUpload({
+        name: file.name,
+        size: sizeStr,
+        type: fileExtension,
+        base64Data: typeof reader.result === 'string' ? reader.result : undefined,
+      });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -125,7 +137,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
           ref={fileInputRef}
           type="file"
           className="hidden"
-          accept=".pdf,.docx,.doc,.ppt,.pptx"
+          accept=".pdf,.docx,.doc,.ppt,.pptx,.txt,.csv,.xlsx,.xls"
           onChange={handleChange}
         />
         
@@ -134,11 +146,11 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
         </div>
 
         <h5 className="text-sm font-bold text-gray-800">
-          Drag and drop your strategic document here, or <span className="text-[#2563FF] underline">browse files</span>
+          Drag and drop your corporate document here, or <span className="text-[#2563FF] underline">browse files</span>
         </h5>
         
         <p className="mt-1 text-xs text-gray-400 max-w-xs">
-          Supported file formats: PDF, DOCX, PPT, PPTX. Size limit: 25MB.
+          Supported formats: PDF, DOCX, PPT, XLSX, CSV, TXT. Size limit: 10MB.
         </p>
       </div>
 
@@ -176,17 +188,18 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 ml-4">
-                  <a
-                    href="#"
-                    onClick={(e) => e.preventDefault()}
-                    className="p-1 text-gray-400 hover:text-[#091540] hover:bg-slate-50 rounded"
+                  <button
+                    type="button"
+                    onClick={() => onDownload?.(doc)}
+                    className="p-1 text-gray-400 hover:text-[#091540] hover:bg-slate-50 rounded cursor-pointer"
                     title="Download File"
                   >
                     <Lucide.Download className="w-3.5 h-3.5" />
-                  </a>
+                  </button>
                   <button
+                    type="button"
                     onClick={() => onDelete(doc.id)}
-                    className="p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                    className="p-1 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
                     title="Delete File"
                   >
                     <Lucide.X className="w-3.5 h-3.5" />

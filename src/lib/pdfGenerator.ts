@@ -9,7 +9,12 @@ import { Account, OrchestratedResearch, Stakeholder, StakeholderIntelligence } f
 /**
  * Generates and downloads a beautifully styled PDF report of the Company Research pipelines.
  */
-export const exportCompanyResearchPDF = (account: Account, research: OrchestratedResearch | undefined) => {
+export const exportCompanyResearchPDF = (
+  account: Account,
+  research: OrchestratedResearch | undefined,
+  options?: { hideTechnical?: boolean }
+) => {
+  const hideTechnical = Boolean(options?.hideTechnical);
   const doc = new jsPDF();
   const pageHeight = 297;
   const margin = 20;
@@ -246,20 +251,22 @@ export const exportCompanyResearchPDF = (account: Account, research: Orchestrate
       addText("SWOT profiling currently pending.", 10, 'italic');
     }
 
-    // 3. Technology Detection
-    addSectionHeader("03. Technology Detection");
-    if (d.technology) {
-      addText(d.technology.summary, 10, 'normal', [60, 60, 60], 2, 6);
+    // 3. Technology Detection (Hidden for non-admin marketing users)
+    if (!hideTechnical) {
+      addSectionHeader("03. Technology Detection");
+      if (d.technology) {
+        addText(d.technology.summary, 10, 'normal', [60, 60, 60], 2, 6);
 
-      addSubSectionHeader("Detected Infrastructure Components");
-      d.technology.findings.forEach(f => {
-        drawCard(`${f.technology} (${f.category}) - ${f.confidence}% Confident`, [
-          `Business Impact: ${f.businessImpact}`,
-          `Evidence gathered from: ${f.evidence.map(e => `${e.source} (${e.credibility} trust)`).join(', ')}`
-        ]);
-      });
-    } else {
-      addText("Infrastructure mapping currently pending.", 10, 'italic');
+        addSubSectionHeader("Detected Infrastructure Components");
+        d.technology.findings.forEach(f => {
+          drawCard(`${f.technology} (${f.category}) - ${f.confidence}% Confident`, [
+            `Business Impact: ${f.businessImpact}`,
+            `Evidence gathered from: ${f.evidence.map(e => `${e.source} (${e.credibility} trust)`).join(', ')}`
+          ]);
+        });
+      } else {
+        addText("Infrastructure mapping currently pending.", 10, 'italic');
+      }
     }
 
     // 4. News Analysis
@@ -340,19 +347,21 @@ export const exportCompanyResearchPDF = (account: Account, research: Orchestrate
       addText("Intent triggers mapping currently pending.", 10, 'italic');
     }
 
-    // 9. Digital Maturity Assessment
-    addSectionHeader("09. Digital Capability Maturity");
-    if (d.maturity) {
-      drawCard(`Overall Digital Maturity: ${d.maturity.overall}%`, [
-        `Summary Assessment: ${d.maturity.assessment}`,
-        `Cloud Adoption level: ${d.maturity.scores.cloud}%`,
-        `AI / Data Science practices: ${d.maturity.scores.ai}%`,
-        `Central Analytics / Data Platform: ${d.maturity.scores.dataPlatform}%`,
-        `Compliance & Security posture: ${d.maturity.scores.security}%`,
-        `CI/CD & DevOps Automation: ${d.maturity.scores.devops}%`
-      ]);
-    } else {
-      addText("Digital maturity audits currently pending.", 10, 'italic');
+    // 9. Digital Maturity Assessment (Hidden for non-admin marketing users)
+    if (!hideTechnical) {
+      addSectionHeader("09. Digital Capability Maturity");
+      if (d.maturity) {
+        drawCard(`Overall Digital Maturity: ${d.maturity.overall}%`, [
+          `Summary Assessment: ${d.maturity.assessment}`,
+          `Cloud Adoption level: ${d.maturity.scores.cloud}%`,
+          `AI / Data Science practices: ${d.maturity.scores.ai}%`,
+          `Central Analytics / Data Platform: ${d.maturity.scores.dataPlatform}%`,
+          `Compliance & Security posture: ${d.maturity.scores.security}%`,
+          `CI/CD & DevOps Automation: ${d.maturity.scores.devops}%`
+        ]);
+      } else {
+        addText("Digital maturity audits currently pending.", 10, 'italic');
+      }
     }
 
     // 10. Co-Innovation Opportunity Mapping
@@ -390,7 +399,7 @@ export const exportCompanyResearchPDF = (account: Account, research: Orchestrate
 
       drawCard("Briefing Summaries", [
         `Target Business Profile Summary: ${d.executive.businessSummary}`,
-        `Target Tech Infrastructure Summary: ${d.executive.technologySummary}`
+        ...(!hideTechnical && d.executive.technologySummary ? [`Target Tech Infrastructure Summary: ${d.executive.technologySummary}`] : [])
       ]);
 
       addSubSectionHeader("Key Risks, Initiatives & Offerings");
@@ -402,6 +411,51 @@ export const exportCompanyResearchPDF = (account: Account, research: Orchestrate
       ]);
     } else {
       addText("Executive recommendations currently pending.", 10, 'italic');
+    }
+
+    // 12. Corporate Health, Workforce & HR Intelligence (Indus Health Plus)
+    if (d.headcountDistribution || d.preEmploymentChecks || d.annualHealthChecks || d.onsiteHealthCamps || d.wellnessBudget || d.hrOrgStructure) {
+      addSectionHeader("Corporate Health, Workforce & HR Intelligence");
+
+      if (d.headcountDistribution) {
+        const locs = (d.headcountDistribution.locations || [])
+          .slice(0, 6)
+          .map(l => `${l.location} (${l.city}, ${l.officeType}): ${l.headcount}`)
+          .join(' | ');
+        drawCard("Workforce & Branch Distribution", [
+          `Total Employees: ${d.headcountDistribution.totalEmployees} (${d.headcountDistribution.asOfDate})`,
+          `Footprint Summary: ${d.headcountDistribution.branchSummary}`,
+          ...(locs ? [`Key Locations: ${locs}`] : [])
+        ]);
+      }
+
+      if (d.preEmploymentChecks || d.annualHealthChecks || d.onsiteHealthCamps) {
+        drawCard("Health Check-Ups & Onsite Camps", [
+          `Pre-Employment Checks: ${d.preEmploymentChecks?.required || 'Unknown'} — ${d.preEmploymentChecks?.processSummary || ''}`,
+          `Annual Health Check-Up: ${d.annualHealthChecks?.offered || 'Unknown'} (${d.annualHealthChecks?.cadence || 'N/A'}) | Partner: ${d.annualHealthChecks?.currentDiagnosticPartner || 'Undisclosed'}`,
+          `Onsite Health Camps: ${d.onsiteHealthCamps?.active || 'Unknown'} (${d.onsiteHealthCamps?.frequency || 'N/A'}) | Activities: ${(d.onsiteHealthCamps?.activities || []).join(', ')}`
+        ]);
+      }
+
+      if (d.wellnessBudget) {
+        drawCard("Wellness Budget & Opportunity Sizing", [
+          `Disclosed Budget: ${d.wellnessBudget.disclosedBudget}`,
+          `Estimated Annual Spend: ${d.wellnessBudget.estimatedTotalAnnualSpendINR} (${d.wellnessBudget.sourceType})`,
+          `Rationale: ${d.wellnessBudget.estimationRationale}`
+        ]);
+      }
+
+      if (d.hrOrgStructure) {
+        const contacts = (d.hrOrgStructure.keyContacts || [])
+          .slice(0, 5)
+          .map(c => `${c.name} (${c.title} - ${c.roleCategory}, ${c.decisionPower} Power)`)
+          .join('; ');
+        drawCard("HR Organization & Key Contacts", [
+          `Estimated HR Team Size: ${d.hrOrgStructure.teamSizeEstimate}`,
+          `Structure Summary: ${d.hrOrgStructure.structureSummary}`,
+          ...(contacts ? [`Key HR Contacts: ${contacts}`] : [])
+        ]);
+      }
     }
   }
 

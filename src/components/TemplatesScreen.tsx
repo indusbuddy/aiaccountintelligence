@@ -9,9 +9,10 @@ import * as Lucide from 'lucide-react';
 
 export const TemplatesScreen: React.FC = () => {
   const { templates } = useApp();
-  const [activeCategory, setActiveCategory] = useState<'All' | 'Email' | 'Workshop' | 'Meeting' | 'Prompt'>('All');
+  const [activeCategory, setActiveCategory] = useState<'All' | 'Email' | 'Workshop' | 'Meeting'>('All');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const categories = ['All', 'Email', 'Workshop', 'Meeting', 'Prompt'] as const;
+  const categories = ['All', 'Email', 'Workshop', 'Meeting'] as const;
 
   const displayTemplates = templates.filter(t => {
     if (activeCategory === 'All') return true;
@@ -52,9 +53,9 @@ export const TemplatesScreen: React.FC = () => {
     <div id="templates-repository-page" className="space-y-6 animate-fade-in">
       {/* Page Header */}
       <div className="border-b border-gray-100 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-[#091540] sm:text-3xl">System Blueprints & Prompt Templates</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-[#091540] sm:text-3xl">Corporate Wellness Outreach Templates</h1>
         <p className="mt-1.5 text-sm text-gray-500">
-          Manage prompt frameworks, default workshop flow layouts, and sales outreach standards.
+          Standardized HR &amp; corporate health check-up email pitches, onsite camp agendas, and discovery call scripts.
         </p>
       </div>
 
@@ -119,17 +120,15 @@ export const TemplatesScreen: React.FC = () => {
             {/* Bottom Actions */}
             <div className="mt-5 pt-4 border-t border-gray-50 flex justify-end gap-2.5">
               <button
-                onClick={() => alert('Custom templates editing is locked during this UI sprint.')}
-                className="px-3 py-1.5 text-xs font-semibold text-gray-500 hover:text-gray-800 hover:bg-slate-50 border border-gray-200 rounded-lg cursor-pointer transition-colors"
-              >
-                Edit Framework
-              </button>
-              <button
-                onClick={() => alert('Variables compiled successfully')}
+                onClick={() => {
+                  navigator.clipboard?.writeText(tpl.content);
+                  setCopiedId(tpl.id);
+                  setTimeout(() => setCopiedId(null), 2000);
+                }}
                 className="px-3.5 py-1.5 text-xs font-bold text-white bg-[#091540] hover:bg-[#1a2d7c] rounded-lg cursor-pointer transition-all flex items-center gap-1.5"
               >
-                <Lucide.FileCode className="w-3.5 h-3.5" />
-                Test Variables
+                {copiedId === tpl.id ? <Lucide.Check className="w-3.5 h-3.5 text-emerald-400" /> : <Lucide.Copy className="w-3.5 h-3.5" />}
+                {copiedId === tpl.id ? 'Copied!' : 'Copy Template'}
               </button>
             </div>
           </div>

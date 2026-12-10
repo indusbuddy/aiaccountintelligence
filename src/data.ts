@@ -313,31 +313,31 @@ export const MOCK_DOCUMENTS: Document[] = [
 export const INITIAL_TEMPLATES: Template[] = [
   {
     id: 'tpl_1',
-    name: 'Enterprise GenAI Alignment Pitch',
+    name: 'Corporate Annual Health Check-Up Pitch',
     type: 'Email',
-    description: 'Cold email tailored for C-level digital technology leaders focusing on co-innovation models.',
-    content: 'Subject: Co-Innovating on GenAI: Accelerating {Company_Name}\'s Strategic Roadmap\n\nDear {Contact_Name},\n\nI recently reviewed your strategic priorities for {Strategic_Priority_1}, and it is clear that {Company_Name} is leading the frontier in driving enterprise digitization.\n\nAt Indus Health Plus, we specialize in high-impact AI accelerators that align directly with {Industry} leaders. Specifically, we see a massive opportunity for {Company_Name} to leverage our pre-built modules for {Opportunity_Area} which would address current challenges in {Challenge_1}.\n\nWe have compiled a briefing paper mapping our capabilities specifically to your current initiatives. Do you have 15 minutes next Tuesday at 10:00 AM CST for a brief introductory discussion?\n\nSincerely,\n\n{Owner}\nIndus Health Plus Account Intelligence'
+    description: 'Outreach email tailored for CHROs and Compensation & Benefits heads on pan-India preventive health check-ups.',
+    content: 'Subject: Preventive Healthcare & Annual Health Check-Ups for {Company_Name}\n\nDear {Contact_Name},\n\nI reviewed {Company_Name}\'s workforce footprint across {Industry} and your focus on {Strategic_Priority_1}.\n\nAt Indus Health Plus, we partner with leading Indian and global enterprises to manage Pre-Employment Health Check-Ups, Annual Executive & Employee Check-Ups, and Onsite Wellness Camps through our pan-India diagnostic network.\n\nSpecifically for {Company_Name}, we can help streamline {Challenge_1} with digital, doctor-reviewed reports and higher employee participation.\n\nWould you be open to a brief 15-minute introductory call next Tuesday at 11:00 AM IST?\n\nWarm regards,\n\n{Owner}\nIndus Health Plus — Corporate Wellness'
   },
   {
     id: 'tpl_2',
-    name: 'C-Level LinkedIn Outreach',
-    type: 'Email', // We will map under templates
-    description: 'Ultra-concise LinkedIn InMail focus on mutual strategic alignment and industry benchmark.',
-    content: 'Hi {Contact_Name},\n\nFascinated by your leadership of {Company_Name}\'s push into {Strategic_Priority_1}.\n\nAt Indus Health Plus, we recently completed a benchmark of {Industry} digitization models, specifically looking at how custom agents resolve the bottlenecks in {Challenge_1} you have highlighted.\n\nI would love to send over our customized findings for {Company_Name} if you are open to a brief exchange of thoughts.\n\nBest,\n{Owner}'
+    name: 'HR & Benefits LinkedIn Outreach',
+    type: 'Email',
+    description: 'Concise LinkedIn InMail focused on pre-employment SLA turnaround and multi-city diagnostic coverage.',
+    content: 'Hi {Contact_Name},\n\nGreat following {Company_Name}\'s workplace and employee wellbeing initiatives in {Industry}.\n\nAt Indus Health Plus, we help HR and Benefits leaders simplify pan-India Pre-Employment Medicals, Annual Health Check-Ups, and Onsite Health Camps—improving turnaround times and lowering long-term medical claims.\n\nI would love to share a customized corporate wellness overview for {Company_Name} if you are open to connecting.\n\nBest regards,\n{Owner}'
   },
   {
     id: 'tpl_3',
-    name: 'AI-Enabled Digital Discovery Workshop Agenda',
+    name: 'Corporate Wellness & Onsite Health Camp Agenda',
     type: 'Workshop',
-    description: 'A 2-hour intensive framework to align key stakeholder teams on AI roadmap prioritization.',
-    content: '# Digital Discovery & AI Roadmap Alignment Workshop\n## Client: {Company_Name}\n\n### Objective:\nAlign executive sponsors, IT leads, and business unit owners on high-probability generative AI use cases, identifying three concrete pilots.\n\n### Agenda:\n1. **00:00 - 00:15 | Welcome & Context Setting**\n   - Introductions and brief overview of Indus Health Plus\'s research on {Company_Name}\'s {Strategic_Priority_1}.\n2. **00:15 - 00:45 | Technology Landscape Benchmark**\n   - Mapping current systems against high-efficiency modern alternatives in {Industry}.\n3. **00:45 - 01:30 | Co-Innovation Ideation & Brainstorm**\n   - Group breakout to map pain points in {Challenge_1} and prioritize potential accelerators.\n4. **01:30 - 01:50 | Prioritization Grid (Value vs. Feasibility)**\n   - Plotting identified pilots on the 2x2 roadmap matrix.\n5. **01:50 - 02:00 | Next Steps & Executive Summary**\n   - Defining pilot scopes, timeline, and Proof of Concept (PoC) checkpoints.'
+    description: 'A 60-minute structured alignment agenda for HR, C&B, and Medical/EHS teams to plan annual check-ups and onsite camps.',
+    content: '# Corporate Preventive Healthcare & Wellness Alignment Session\n## Client: {Company_Name}\n\n### Objective:\nAlign HR Leadership, Compensation & Benefits, and EHS/Medical teams on annual preventive check-up coverage, pre-employment onboarding SLAs, and onsite camp calendars.\n\n### Agenda:\n1. **00:00 - 00:10 | Workforce Footprint & Wellness Priorities**\n   - Review {Company_Name}\'s office/branch distribution and current employee health goals.\n2. **00:10 - 00:25 | Pre-Employment & Annual Check-Up Audit**\n   - Reviewing diagnostic turnaround times, test panels (CBC, Lipid, Cardiac, Diabetic), and redemption rates.\n3. **00:25 - 00:45 | Onsite Health Camps & Specialized Screenings**\n   - Planning quarterly onsite blood, eye, dental, and vaccination drives, plus Women-Centric & DNAwise wellness options.\n4. **00:45 - 01:00 | Package Fit & Pilot Rollout**\n   - Finalizing per-employee package tiers and selecting a pilot corporate office.'
   },
   {
     id: 'tpl_4',
-    name: 'Stakeholder Discovery Deep Dive',
+    name: 'HR & Wellness Discovery Call Script',
     type: 'Meeting',
-    description: 'Core discovery meeting script to dig into specific pain points with departmental champions.',
-    content: '## Discovery Script for {Contact_Name} ({Contact_Title})\n\n### Opening (5 mins)\n- Build rapport; acknowledge their recent work or company updates.\n- State goal: "We want to understand the active operational friction points in {Department} to ensure any future pilot is highly targeted."\n\n### Core Discovery Questions (25 mins)\n1. "Regarding your focus on {Strategic_Priority_1}, what has been the primary barrier to accelerating internal adoption?"\n2. "We identified {Challenge_1} as a potential friction point in our industry research. How is that currently manifesting inside your team\'s workflow?"\n3. "If you could automate or inject intelligence into a single process in the next 30 days with zero friction, which would it be?"\n\n### Alignment & Solution Mapping (15 mins)\n- Map their responses live to Indus Health Plus\'s {Recommended_Service}.\n- Describe high-level success story of a peer organization.'
+    description: 'Structured discovery script for HR Directors and Wellbeing Leads covering headcount, check-ups, camps, and budgets.',
+    content: '## HR & Wellness Discovery Script for {Contact_Name} ({Contact_Title})\n\n### Opening (5 mins)\n- Acknowledge {Company_Name}\'s recent workplace initiatives.\n- State goal: "We want to understand how your HR and Benefits teams currently coordinate pre-employment checks, annual check-ups, and onsite wellness across locations."\n\n### Core Discovery Questions (20 mins)\n1. "How is your workforce distributed across corporate offices, branches, and plants?"\n2. "What is your current process and turnaround time for pre-employment fit-to-work medical checks?"\n3. "When is your annual health check-up renewal cycle, and what employee participation rate are you seeing?"\n4. "Do you organize onsite health camps (eye, dental, blood, vaccination) or doctor-on-site programs?"\n5. "What outcomes matter most for your wellness budget—early risk detection, lower absenteeism, or higher benefit utilization?"\n\n### Next Steps (10 mins)\n- Map responses to Indus Health Plus\'s {Recommended_Service} and share a tailored corporate proposal.'
   }
 ];
 

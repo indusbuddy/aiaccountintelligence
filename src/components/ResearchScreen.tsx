@@ -34,10 +34,10 @@ export const ResearchScreen: React.FC = () => {
         <button
           onClick={() => setShowSignalsModal(true)}
           className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-bold text-[#091540] bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg shadow-2xs transition-all duration-200 cursor-pointer gap-1.5 shrink-0"
-          title="Refresh target accounts for new market signals and notify respective account owners and leadership"
+          title="Refresh target accounts with the latest signals using Gemini Search"
         >
           <Lucide.Radio className="w-4 h-4 text-amber-600 animate-pulse" />
-          <span>Refresh Signals & Notify</span>
+          <span>Refresh Signals</span>
         </button>
       </div>
 

@@ -16,9 +16,7 @@ import {
 import {
   INITIAL_ORCHESTRATED_RESEARCH, getNotStartedPipeline, getCompletedPipeline, getInProgressPipeline
 } from '../orchestratedData';
-import {
-  RefreshSignalsSummary, SignalDispatchResult, getFreshSignalsForAccount, createAccountSignalDispatch, LEADERSHIP_EMAILS, deriveOwnerEmail, isAuthorizedForMarketSignals, generateEmailDigestText
-} from '../lib/signalsEngine';
+import { RefreshSignalsSummary, deriveOwnerEmail } from '../lib/signalsEngine';
 
 interface AppContextType {
   accounts: Account[];
@@ -60,7 +58,8 @@ interface AppContextType {
   deleteOpportunity: (id: string) => void;
 
   // Document Actions
-  uploadDocument: (accountId: string, file: { name: string; size: string; type: string }) => void;
+  uploadDocument: (accountId: string, file: { name: string; size: string; type: string; base64Data?: string }) => Promise<void>;
+  downloadDocument: (doc: Document) => Promise<void>;
   deleteDocument: (id: string) => void;
 
   // Settings Actions
@@ -274,7 +273,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetch('/api/auth/logout', {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${token}` }
-        }).catch(() => {});
+        }).catch(() => { });
       }
     } finally {
       localStorage.removeItem('iaip_auth_token');
@@ -1312,7 +1311,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Document Operations
-  const uploadDocument = (accountId: string, file: { name: string; size: string; type: string }) => {
+  const uploadDocument = async (accountId: string, file: { name: string; size: string; type: string; base64Data?: string }) => {
     const docId = `doc_${Date.now()}`;
     const newDoc: Document = {
       id: docId,
@@ -1327,111 +1326,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const account = accounts.find(a => a.id === accountId);
     const accountName = account ? account.name : '';
-    addActivity('document_uploaded', `Document "${file.name}" uploaded to ${accountName}.`, accountId, accountName);
 
-    // Simulate extraction pipeline
-    setTimeout(() => {
-      setDocuments(prev => prev.map(d => d.id === docId ? { ...d, status: 'Queued' } : d));
-    }, 1000);
-
-    setTimeout(() => {
-      setDocuments(prev => prev.map(d => d.id === docId ? { ...d, status: 'Processing' } : d));
-    }, 2050);
-
-    setTimeout(() => {
-      const parsedTopics = ['Strategy', 'Enterprise Tech', file.name.split('.').slice(0, -1).join('.')];
-      const parsedTech = ['React', 'TypeScript', 'Google Cloud', 'AI Models'];
-      const parsedPriorities = ['Enterprise Integration', 'Cost Optimization', 'Operational Excellence'];
-      const text = `This is the extracted content of the uploaded document "${file.name}". It contains comprehensive strategies regarding standard enterprise integrations, cloud orchestration systems, and modern AI capability setups. Analysis confirms that the target company is actively transitioning their Core Enterprise Systems to a next-generation stack. Specific focus is on accelerating client delivery, optimizing cost structures, and ensuring 99.99% infrastructure uptime metrics across all regional sectors.`;
-      const summary = `Extracted intelligence from "${file.name}". The document outlines strategic plans for core systems modernization with a strong emphasis on scalable developer environments, unified multi-cloud frameworks, and secure data storage.`;
-
-      const updatedDoc: Document = {
-        id: docId,
-        accountId,
-        name: file.name,
-        size: file.size,
-        type: file.type,
-        uploadedAt: new Date().toISOString(),
-        status: 'Completed',
-        extractedText: text,
-        aiSummary: summary,
-        detectedTopics: parsedTopics,
-        detectedTechnologies: parsedTech,
-        detectedBusinessPriorities: parsedPriorities,
-        metadata: {
-          author: 'System Extractor',
-          pageCount: Math.ceil(parseInt(file.size || '30') / 10) || 3,
-          fileSize: file.size,
-          sections: [
-            { heading: 'Executive Summary', content: 'Modernization of regional infrastructure and system layers.' },
-            { heading: 'Operational Framework', content: 'Integrating modern software architectures with cloud resources.' }
-          ]
-        }
-      };
-
-      setDocuments(prev => prev.map(d => d.id === docId ? updatedDoc : d));
-      fetchWithAuth('/api/documents', {
-        method: 'POST',
-        body: JSON.stringify(updatedDoc)
-      });
-
-      // Also automatically convert and save as ResearchEvidence item!
-      const newEv: ResearchEvidence = {
-        id: `ev_doc_${Date.now()}`,
-        accountId,
-        title: `Doc: ${file.name}`,
-        source: 'Uploaded Document',
-        sourceType: 'Document',
-        date: new Date().toISOString().split('T')[0],
-        category: 'Document Analysis',
-        content: text,
-        summary: summary,
-        confidence: 95,
-        status: 'Completed',
-        tags: parsedTopics,
-        freshness: 'High',
-        reliability: 'High',
-        overallQuality: 'A'
-      };
-      setEvidence(prev => [newEv, ...prev]);
-      fetchWithAuth('/api/evidence', {
-        method: 'POST',
-        body: JSON.stringify(newEv)
-      });
-
-      // Update account coverage uploadedDocuments score!
-      setOrchestratedResearches(prev => {
-        const res = prev[accountId];
-        if (!res) return prev;
-        const updatedCoverage = {
-          ...res.coverage,
-          uploadedDocuments: Math.min(100, (res.coverage.uploadedDocuments || 0) + 30),
-        };
-        // recompute overallScore
-        const values = Object.keys(updatedCoverage)
-          .filter(k => k !== 'overallScore')
-          .map(k => (updatedCoverage as any)[k] as number);
-        const avg = Math.floor(values.reduce((sum, v) => sum + v, 0) / values.length);
-        updatedCoverage.overallScore = avg;
-
-        const updatedRes = {
-          ...res,
-          coverage: updatedCoverage,
-          researchQuality: getQualityGrade(avg),
-        };
-        fetchWithAuth('/api/orchestrated-researches', {
+    try {
+      if (file.base64Data) {
+        const res = await fetchWithAuth('/api/documents/upload', {
           method: 'POST',
-          body: JSON.stringify(updatedRes)
+          body: JSON.stringify({
+            id: docId,
+            accountId,
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            base64Data: file.base64Data,
+          }),
         });
 
-        return {
-          ...prev,
-          [accountId]: updatedRes
-        };
-      });
+        if (res && res.ok) {
+          const data = await res.json();
+          const savedDoc: Document = data.document || { ...newDoc, status: 'Completed' };
+          setDocuments(prev => prev.map(d => d.id === docId ? savedDoc : d));
+          addActivity('document_uploaded', `Document "${file.name}" uploaded to ${accountName}.`, accountId, accountName);
+          addNotification('Document Uploaded', `"${file.name}" saved to server repository.`, 'success');
+          return;
+        }
+      }
 
-      addNotification('Extraction Complete', `Successfully extracted structured data from "${file.name}".`, 'success');
-    }, 4500);
+      const fallbackDoc: Document = { ...newDoc, status: 'Completed' };
+      setDocuments(prev => prev.map(d => d.id === docId ? fallbackDoc : d));
+      await fetchWithAuth('/api/documents', {
+        method: 'POST',
+        body: JSON.stringify(fallbackDoc),
+      });
+      addActivity('document_uploaded', `Document "${file.name}" uploaded to ${accountName}.`, accountId, accountName);
+    } catch (err) {
+      console.error('Error uploading document:', err);
+      setDocuments(prev => prev.map(d => d.id === docId ? { ...d, status: 'Failed' } : d));
+      addNotification('Upload Failed', `Failed to upload "${file.name}".`, 'warning');
+    }
+  };
+
+  const downloadDocument = async (doc: Document) => {
+    try {
+      const token = localStorage.getItem('iaip_auth_token');
+      const res = await fetch(`/api/documents/${doc.id}/download`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || 'This document does not have a downloadable file stored on the server.');
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Download error:', err);
+      alert('Unable to download file.');
+    }
   };
 
   const getQualityGrade = (score: number): 'A+' | 'A' | 'B' | 'C' | 'D' => {
@@ -1768,197 +1725,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshAccountSignals = async (targetAccountIds?: string[]): Promise<RefreshSignalsSummary> => {
     setIsRefreshingSignals(true);
 
-    const accountIdsToRefresh = targetAccountIds && targetAccountIds.length > 0
-      ? targetAccountIds
-      : accounts.map(a => a.id);
+    try {
+      const accountIdsToRefresh = targetAccountIds && targetAccountIds.length > 0
+        ? targetAccountIds
+        : accounts.map(a => a.id);
 
-    const dispatches: SignalDispatchResult[] = [];
-    const timestamp = new Date().toISOString();
-
-    let updatedAccounts = [...accounts];
-    let updatedOrchestrations = { ...orchestratedResearches };
-    let newNotificationsToAdd: NotificationItem[] = [];
-
-    for (const accId of accountIdsToRefresh) {
-      const account = updatedAccounts.find(a => a.id === accId);
-      if (!account) continue;
-
-      // 1. Get fresh buying signals & create dispatch
-      const freshSignals = getFreshSignalsForAccount(account);
-      const dispatch = createAccountSignalDispatch(account, freshSignals);
-      dispatches.push(dispatch);
-
-      // 2. Update Account score & lastUpdated
-      const newUpdatedAccount: Account = {
-        ...account,
-        opportunityScore: dispatch.newScore,
-        lastUpdated: timestamp
-      };
-      updatedAccounts = updatedAccounts.map(a => a.id === accId ? newUpdatedAccount : a);
-
-      // 3. Update Orchestrated Research
-      const currentOrch = updatedOrchestrations[accId] || {
-        accountId: accId,
-        pipeline: getCompletedPipeline(timestamp),
-        scoring: {
-          overallScore: dispatch.newScore,
-          factors: {
-            technologyFit: 90, businessTransformation: 90, cloudAdoption: 90,
-            aiInvestments: 90, hiringTrends: 90, dataModernization: 90,
-            buyingSignals: 95, recentNews: 90, financialGrowth: 90,
-            leadershipDirection: 90
-          }
-        },
-        coverage: {
-          website: 100, leadership: 100, products: 100, technology: 100,
-          hiring: 100, annualReport: 100, quarterlyReport: 100,
-          investorPresentation: 100, uploadedDocuments: 100, manualNotes: 100,
-          news: 100, overallScore: 100
-        },
-        researchQuality: 'A+' as const,
-        data: {}
-      };
-
-      const existingSignals = currentOrch.data?.signals || [];
-      const signalTexts = new Set(freshSignals.map(s => s.signal));
-      const filteredExisting = existingSignals.filter((s: any) => !signalTexts.has(s.signal));
-      const combinedSignals = [...freshSignals, ...filteredExisting];
-
-      const newOrch: OrchestratedResearch = {
-        ...currentOrch,
-        scoring: {
-          ...currentOrch.scoring,
-          overallScore: dispatch.newScore,
-          factors: {
-            ...currentOrch.scoring?.factors,
-            buyingSignals: Math.min(99, ((currentOrch.scoring?.factors?.buyingSignals || 85) + 8))
-          }
-        },
-        pipeline: {
-          ...currentOrch.pipeline,
-          signals: {
-            id: 'signals',
-            name: 'Buying Signals',
-            status: 'Completed',
-            confidence: 96,
-            estimatedDuration: 0,
-            updatedAt: timestamp
-          }
-        },
-        data: {
-          ...currentOrch.data,
-          signals: combinedSignals
-        }
-      };
-      updatedOrchestrations[accId] = newOrch;
-
-      // 4. Create Notification item - Exclusively informed to Indus Health Plus Account Owner & Leadership
-      const accountNotif: NotificationItem = {
-        id: `sig_notif_${accId}_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-        title: `🚨 Fresh Signals: ${account.name}`,
-        description: `Discovered ${freshSignals.length} new market signals. Dispatched to Account Owner ${dispatch.ownerName} (${dispatch.ownerEmail}) and Indus Health Plus leadership.`,
-        read: false,
-        timestamp,
-        type: 'signal',
-        accountId: accId,
-        accountName: account.name,
-        recipients: dispatch.allRecipients,
-        signals: freshSignals
-      };
-      newNotificationsToAdd.push(accountNotif);
-
-      // 5. Add Activity
-      addActivity(
-        'evidence_collected',
-        `Refreshed market signals for ${account.name} (+${dispatch.scoreDelta} momentum pts). Dispatched to ${dispatch.ownerName} and Indus Health Plus leadership.`,
-        accId,
-        account.name
-      );
-
-      // 6. Sync to server in background
-      fetchWithAuth('/api/accounts', {
-        method: 'POST',
-        body: JSON.stringify(newUpdatedAccount)
-      });
-      fetchWithAuth('/api/orchestrated-researches', {
-        method: 'POST',
-        body: JSON.stringify(newOrch)
-      });
-      fetchWithAuth('/api/notifications', {
+      const response = await fetchWithAuth('/api/signals/refresh', {
         method: 'POST',
         body: JSON.stringify({
-          id: accountNotif.id,
-          title: accountNotif.title,
-          description: accountNotif.description,
-          read: accountNotif.read,
-          timestamp: accountNotif.timestamp,
-          type: accountNotif.type,
-          accountId: accountNotif.accountId,
-          accountName: accountNotif.accountName,
-          recipients: accountNotif.recipients
-        })
+          accountIds: accountIdsToRefresh,
+          model: settings.modelSelection || 'gemini-3.5-flash',
+        }),
       });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || `Signal refresh failed (${response.status})`);
+      }
+
+      const data = await response.json();
+
+      const updatedMap = new Map<string, Account>(
+        (data.updatedAccounts || []).map((a: Account) => [a.id, a])
+      );
+      const nextAccounts = accounts.map(a => updatedMap.get(a.id) || a);
+
+      const nextOrchestrations = { ...orchestratedResearches };
+      for (const orch of (data.updatedResearches || []) as OrchestratedResearch[]) {
+        nextOrchestrations[orch.accountId] = orch;
+      }
+
+      setAccounts(nextAccounts);
+      setOrchestratedResearches(nextOrchestrations);
+      if (Array.isArray(data.createdNotifications) && data.createdNotifications.length > 0) {
+        setNotifications(prev => [...data.createdNotifications, ...prev]);
+      }
+      if (Array.isArray(data.createdActivities) && data.createdActivities.length > 0) {
+        setActivities(prev => [...data.createdActivities, ...prev]);
+      }
+
+      localStorage.setItem('iaip_accounts', JSON.stringify(nextAccounts));
+      localStorage.setItem('iaip_orchestrated_researches', JSON.stringify(nextOrchestrations));
+
+      const resultSummary: RefreshSignalsSummary = {
+        refreshedCount: data.refreshedCount || 0,
+        totalNewSignalsCount: data.totalNewSignalsCount || 0,
+        results: data.results || [],
+        timestamp: data.timestamp || new Date().toISOString(),
+      };
+
+      setLastSignalsRefreshSummary(resultSummary);
+      return resultSummary;
+    } finally {
+      setIsRefreshingSignals(false);
     }
-
-    // Overarching summary notification
-    const totalSignalsCount = dispatches.reduce((acc, d) => acc + d.newSignals.length, 0);
-    const summaryNotif: NotificationItem = {
-      id: `sig_summary_${Date.now()}`,
-      title: `⚡ Signals Refreshed & Dispatched (${dispatches.length} Accounts)`,
-      description: `Synchronized ${totalSignalsCount} market intent vectors. Informed to Indus Health Plus account owners and leadership.`,
-      read: false,
-      timestamp,
-      type: 'signal',
-      recipients: Array.from(new Set([
-        ...LEADERSHIP_EMAILS,
-        ...dispatches.map(d => d.ownerEmail)
-      ]))
-    };
-    newNotificationsToAdd.unshift(summaryNotif);
-
-    fetchWithAuth('/api/notifications', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: summaryNotif.id,
-        title: summaryNotif.title,
-        description: summaryNotif.description,
-        read: summaryNotif.read,
-        timestamp: summaryNotif.timestamp,
-        type: summaryNotif.type,
-        recipients: summaryNotif.recipients
-      })
-    });
-
-    // Trigger backend SMTP email dispatch (respects ENABLE_EMAIL_NOTIFICATIONS in .env)
-    fetchWithAuth('/api/signals/dispatch-email', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountCount: dispatches.length,
-        totalSignalsCount,
-        digestText: generateEmailDigestText(dispatches),
-      })
-    }).catch((err) => {
-      console.warn('Email dispatch request failed:', err);
-    });
-
-    setAccounts(updatedAccounts);
-    setOrchestratedResearches(updatedOrchestrations);
-    setNotifications(prev => [...newNotificationsToAdd, ...prev]);
-
-    localStorage.setItem('iaip_accounts', JSON.stringify(updatedAccounts));
-    localStorage.setItem('iaip_orchestrated_researches', JSON.stringify(updatedOrchestrations));
-
-    const resultSummary: RefreshSignalsSummary = {
-      refreshedCount: dispatches.length,
-      totalNewSignalsCount: totalSignalsCount,
-      dispatches,
-      timestamp
-    };
-
-    setLastSignalsRefreshSummary(resultSummary);
-    setIsRefreshingSignals(false);
-
-    return resultSummary;
   };
 
   return (
@@ -1997,6 +1817,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteOpportunity,
 
       uploadDocument,
+      downloadDocument,
       deleteDocument,
 
       updateSettings,

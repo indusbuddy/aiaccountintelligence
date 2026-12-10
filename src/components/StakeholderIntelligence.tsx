@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { Stakeholder, Account, Research, StakeholderIntelligence as StakeholderIntelData } from '../types';
+import { useApp } from '../context/AppContext';
 import * as Lucide from 'lucide-react';
 import { exportStakeholderResearchPDF } from '../lib/pdfGenerator';
 
@@ -200,6 +201,8 @@ export const StakeholderIntelligence: React.FC<StakeholderIntelligenceProps> = (
   onResearch,
   onUpdateStakeholder
 }) => {
+  const { userRole } = useApp();
+  const isAdmin = userRole === 'super_admin' || userRole === 'admin';
   const [activeTab, setActiveTab] = useState<'overview' | 'strategy' | 'discovery' | 'solutions' | 'comms' | 'hierarchy'>('overview');
   const [isResearching, setIsResearching] = useState(false);
   const [reportsToVal, setReportsToVal] = useState(stakeholder.reportsTo || '');
@@ -548,7 +551,7 @@ export const StakeholderIntelligence: React.FC<StakeholderIntelligenceProps> = (
                             <span className="text-gray-800">{intel.roleAssessment?.decisionAuthority || 'Unknown'}</span>
                           </div>
                           <div className="flex justify-between py-1 border-b border-gray-50">
-                            <span className="text-gray-400 font-medium">Technical Influence</span>
+                            <span className="text-gray-400 font-medium">{isAdmin ? 'Technical Influence' : 'Operational Influence'}</span>
                             <span className="text-gray-800">{intel.roleAssessment?.technicalInfluence || 'Unknown'}</span>
                           </div>
                           <div className="flex justify-between py-1 border-b border-gray-50">
@@ -567,7 +570,7 @@ export const StakeholderIntelligence: React.FC<StakeholderIntelligenceProps> = (
                               <span className="text-gray-800">{intel.decisionPower.budgetAuthority || 'Unknown'}</span>
                             </div>
                             <div className="flex justify-between py-1 border-b border-gray-50">
-                              <span className="text-gray-400 font-medium">Technical Authority</span>
+                              <span className="text-gray-400 font-medium">{isAdmin ? 'Technical Authority' : 'Operational Authority'}</span>
                               <span className="text-gray-800">{intel.decisionPower.technicalAuthority || 'Unknown'}</span>
                             </div>
                             <div className="flex justify-between py-1 border-b border-gray-50">
@@ -584,7 +587,7 @@ export const StakeholderIntelligence: React.FC<StakeholderIntelligenceProps> = (
                     </div>
 
                     {/* Likely KPIs, Challenges & Tech interests */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4">
+                    <div className={`grid grid-cols-1 ${isAdmin ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-6 pt-4`}>
                       {/* KPIs */}
                       <div className="bg-slate-50/50 rounded-xl p-4.5 border border-gray-100">
                         <div className="flex items-center gap-2 mb-3">
@@ -615,24 +618,26 @@ export const StakeholderIntelligence: React.FC<StakeholderIntelligenceProps> = (
                         </ul>
                       </div>
 
-                      {/* Tech Focus */}
-                      <div className="bg-slate-50/50 rounded-xl p-4.5 border border-gray-100">
-                        <div className="flex items-center gap-2 mb-3">
-                          <Lucide.Cpu className="w-3.5 h-3.5 text-indigo-600" />
-                          <h4 className="font-bold text-xs text-[#091540]">Technology Interests</h4>
+                      {/* Tech Focus (Admin only) */}
+                      {isAdmin && (
+                        <div className="bg-slate-50/50 rounded-xl p-4.5 border border-gray-100">
+                          <div className="flex items-center gap-2 mb-3">
+                            <Lucide.Cpu className="w-3.5 h-3.5 text-indigo-600" />
+                            <h4 className="font-bold text-xs text-[#091540]">Technology Interests</h4>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {intel.technologyFocus && intel.technologyFocus.length > 0 ? (
+                              intel.technologyFocus.map((t, i) => (
+                                <span key={i} className="bg-indigo-50 border border-indigo-100/50 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold">
+                                  {t}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-gray-400 text-[11px] italic font-medium">None determined</span>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {intel.technologyFocus && intel.technologyFocus.length > 0 ? (
-                            intel.technologyFocus.map((t, i) => (
-                              <span key={i} className="bg-indigo-50 border border-indigo-100/50 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold">
-                                {t}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-gray-400 text-[11px] italic font-medium">None determined</span>
-                          )}
-                        </div>
-                      </div>
+                      )}
                     </div>
 
                     {/* AI Research Evidence */}

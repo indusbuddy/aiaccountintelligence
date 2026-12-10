@@ -10,7 +10,6 @@ import { ProgressBar } from './ProgressBar';
 import * as Lucide from 'lucide-react';
 import { PriorityType, ResearchStatusType } from '../types';
 import { Account } from '../types';
-import { ShareAccountModal } from './ShareAccountModal';
 import { SignalsRefreshModal } from './SignalsRefreshModal';
 
 export const AccountsScreen: React.FC = () => {
@@ -22,7 +21,6 @@ export const AccountsScreen: React.FC = () => {
   const [priorityFilter, setPriorityFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [sortBy, setSortBy] = useState<'name' | 'score' | 'updated'>('score');
-  const [sharingAccount, setSharingAccount] = useState<Account | null>(null);
   const [showSignalsModal, setShowSignalsModal] = useState(false);
   const [selectedSignalAccountId, setSelectedSignalAccountId] = useState<string | null>(null);
 
@@ -76,10 +74,10 @@ export const AccountsScreen: React.FC = () => {
               setShowSignalsModal(true);
             }}
             className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-bold text-[#091540] bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg shadow-2xs transition-all duration-200 cursor-pointer gap-1.5"
-            title="Refresh accounts for new buying signals and notify respective account owners and leadership"
+            title="Refresh accounts with the latest signals using Gemini Search"
           >
             <Lucide.Radio className="w-4 h-4 text-amber-600 animate-pulse" />
-            <span>Refresh Signals & Notify</span>
+            <span>Refresh Signals</span>
           </button>
           <button
             onClick={() => navigate('accounts', null, 'overview', true)}
@@ -284,16 +282,9 @@ export const AccountsScreen: React.FC = () => {
                             setShowSignalsModal(true);
                           }}
                           className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-md transition-all cursor-pointer"
-                          title={`Refresh market signals for ${acc.name} and notify ${acc.owner.split('(')[0].trim()} and leadership`}
+                          title={`Refresh live signals for ${acc.name} using Gemini Search`}
                         >
                           <Lucide.Radio className="w-3.5 h-3.5 text-amber-500" />
-                        </button>
-                        <button
-                          onClick={() => setSharingAccount(acc)}
-                          className="p-1.5 text-gray-400 hover:text-[#2563FF] hover:bg-blue-50 rounded-md transition-all cursor-pointer"
-                          title="Share Account with Team Members"
-                        >
-                          <Lucide.Share2 className="w-3.5 h-3.5 text-[#2563FF]" />
                         </button>
                         <button
                           onClick={() => navigate('accounts', acc.id, 'overview')}
@@ -323,14 +314,7 @@ export const AccountsScreen: React.FC = () => {
         </div>
       )}
 
-      {/* Share Account Dialog */}
-      <ShareAccountModal
-        account={sharingAccount}
-        isOpen={!!sharingAccount}
-        onClose={() => setSharingAccount(null)}
-      />
-
-      {/* Signals Refresh & Notification Modal */}
+      {/* Signals Refresh Modal */}
       <SignalsRefreshModal
         isOpen={showSignalsModal}
         onClose={() => setShowSignalsModal(false)}

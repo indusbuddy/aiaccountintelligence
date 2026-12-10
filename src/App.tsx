@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { DashboardScreen } from './components/DashboardScreen';
 import { AccountsScreen } from './components/AccountsScreen';
@@ -28,6 +28,11 @@ const AppContent: React.FC = () => {
   // Local state for toggles
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
+
+  useEffect(() => {
+    setShowUserDropdown(false);
+    setShowNotifications(false);
+  }, [user]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showSignalsModal, setShowSignalsModal] = useState(false);
   const [signalsModalAccountId, setSignalsModalAccountId] = useState<string | null>(null);
@@ -264,15 +269,17 @@ const AppContent: React.FC = () => {
     }
   };
 
+  const isAdmin = userRole === 'super_admin' || userRole === 'admin';
+
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard' },
     { id: 'accounts', label: 'Target Accounts', icon: 'Building2' },
-    { id: 'research', label: 'Research Cockpit', icon: 'Cpu' },
+    ...(isAdmin ? [{ id: 'research', label: 'Research Cockpit', icon: 'Cpu' }] : []),
     { id: 'stakeholders', label: 'Stakeholders', icon: 'Users2' },
     { id: 'communication', label: 'Communication', icon: 'Mail' },
     { id: 'templates', label: 'Templates', icon: 'FileText' },
-    ...((userRole === 'super_admin' || userRole === 'admin') ? [{ id: 'users', label: 'User Management', icon: 'Users' }] : []),
-    { id: 'settings', label: 'Platform Settings', icon: 'Sliders' },
+    ...(isAdmin ? [{ id: 'users', label: 'User Management', icon: 'Users' }] : []),
+    ...(isAdmin ? [{ id: 'settings', label: 'Platform Settings', icon: 'Sliders' }] : []),
   ];
 
   const getPageTitle = () => {
@@ -353,8 +360,6 @@ const AppContent: React.FC = () => {
 
               {/* Context indicator */}
               <div className="hidden sm:flex items-center gap-2">
-                <span className="text-xs font-bold text-gray-400 uppercase tracking-wider font-mono">IAIP Engine</span>
-                <span className="text-xs text-gray-300">/</span>
                 <span className="text-xs font-extrabold text-[#091540] bg-slate-50 border border-slate-100 px-2.5 py-1 rounded-md">
                   {getPageTitle()}
                 </span>
@@ -525,14 +530,7 @@ const AppContent: React.FC = () => {
                 {showUserDropdown && (
                   <div className="absolute right-0 mt-2.5 w-56 bg-white rounded-xl shadow-xl border border-gray-100 py-2 z-50 animate-fade-in text-xs font-semibold text-gray-700">
                     <div className="px-4 py-3 border-b border-gray-50 bg-slate-50/50">
-                      <p className="text-[10px] text-gray-400 uppercase font-black tracking-wider">Session Active</p>
-                      <p className="font-bold text-[#091540] truncate mt-1">{user.name || user.username || user.email}</p>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded mt-1.5 inline-block uppercase tracking-wider ${(userRole === 'super_admin' || userRole === 'admin')
-                        ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                        : 'bg-blue-100 text-blue-800 border border-blue-200'
-                        }`}>
-                        {userRole === 'super_admin' ? 'Super Admin' : userRole === 'admin' ? 'Administrator' : 'User'}
-                      </span>
+                      <p className="font-bold text-[#091540] truncate">{user.name || user.username || user.email}</p>
                     </div>
 
                     {(userRole === 'super_admin' || userRole === 'admin') && (
@@ -548,28 +546,35 @@ const AppContent: React.FC = () => {
                       </button>
                     )}
 
-                    <button
-                      onClick={() => {
-                        navigate('settings');
-                        setShowUserDropdown(false);
-                      }}
-                      className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex items-center gap-2 cursor-pointer text-gray-600"
-                    >
-                      <Lucide.Sliders className="w-4 h-4 text-gray-400" />
-                      Configure Engine
-                    </button>
+                    {isAdmin && (
+                      <>
+                        <button
+                          onClick={() => {
+                            navigate('settings');
+                            setShowUserDropdown(false);
+                          }}
+                          className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex items-center gap-2 cursor-pointer text-gray-600"
+                        >
+                          <Lucide.Sliders className="w-4 h-4 text-gray-400" />
+                          Configure Engine
+                        </button>
 
-                    <button
-                      onClick={handleOpenCredentialsModal}
-                      className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex items-center gap-2 cursor-pointer text-gray-600"
-                    >
-                      <Lucide.KeyRound className="w-4 h-4 text-gray-400" />
-                      Credentials Panel
-                    </button>
+                        <button
+                          onClick={handleOpenCredentialsModal}
+                          className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex items-center gap-2 cursor-pointer text-gray-600"
+                        >
+                          <Lucide.KeyRound className="w-4 h-4 text-gray-400" />
+                          Credentials Panel
+                        </button>
+                      </>
+                    )}
 
                     <div className="border-t border-gray-50 mt-1 pt-1">
                       <button
-                        onClick={() => signOutUser()}
+                        onClick={() => {
+                          setShowUserDropdown(false);
+                          signOutUser();
+                        }}
                         className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex items-center gap-2 text-rose-500 cursor-pointer"
                       >
                         <Lucide.LogOut className="w-4 h-4" />
@@ -594,12 +599,12 @@ const AppContent: React.FC = () => {
               <>
                 {currentTab === 'dashboard' && <DashboardScreen />}
                 {currentTab === 'accounts' && <AccountsScreen />}
-                {currentTab === 'research' && <ResearchScreen />}
+                {currentTab === 'research' && (isAdmin ? <ResearchScreen /> : <DashboardScreen />)}
                 {currentTab === 'stakeholders' && <StakeholdersScreen />}
                 {currentTab === 'communication' && <CommunicationScreen />}
                 {currentTab === 'templates' && <TemplatesScreen />}
                 {currentTab === 'users' && (
-                  (userRole === 'super_admin' || userRole === 'admin') ? (
+                  isAdmin ? (
                     <SettingsScreen initialTab="users" />
                   ) : (
                     <div className="max-w-md mx-auto my-12 p-8 text-center bg-white rounded-2xl border border-gray-200 shadow-sm animate-fade-in">
@@ -619,7 +624,7 @@ const AppContent: React.FC = () => {
                     </div>
                   )
                 )}
-                {currentTab === 'settings' && <SettingsScreen initialTab="general" />}
+                {currentTab === 'settings' && (isAdmin ? <SettingsScreen initialTab="general" /> : <DashboardScreen />)}
               </>
             )}
           </main>

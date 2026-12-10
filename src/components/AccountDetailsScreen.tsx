@@ -12,7 +12,6 @@ import { TechnologyBadge } from './TechnologyBadge';
 import { ResearchCard } from './ResearchCard';
 import { FileUploader } from './FileUploader';
 import { Timeline } from './Timeline';
-import { EvidenceCollectionEngine } from './EvidenceCollectionEngine';
 import { StakeholderIntelligence } from './StakeholderIntelligence';
 import {
   StakeholderRoleType, StakeholderInfluenceType, StakeholderStatusType,
@@ -20,7 +19,6 @@ import {
 } from '../types';
 import * as Lucide from 'lucide-react';
 import { exportCompanyResearchPDF } from '../lib/pdfGenerator';
-import { ShareAccountModal } from './ShareAccountModal';
 import { SignalsRefreshModal } from './SignalsRefreshModal';
 
 export const AccountDetailsScreen: React.FC = () => {
@@ -28,9 +26,11 @@ export const AccountDetailsScreen: React.FC = () => {
     selectedAccountId, accounts, stakeholders, opportunities, documents, activities,
     navigate, triggerResearch, rerunSingleModule, orchestratedResearches, addStakeholder, deleteStakeholder,
     updateStakeholder, researchStakeholder,
-    addOpportunity, deleteOpportunity, uploadDocument, deleteDocument,
-    getResearchForAccount, currentDetailSubTab, evidence, addManualNote, triggerSourceIngestion
+    addOpportunity, deleteOpportunity, uploadDocument, downloadDocument, deleteDocument,
+    getResearchForAccount, currentDetailSubTab, addManualNote, triggerSourceIngestion, userRole
   } = useApp();
+
+  const isAdmin = userRole === 'super_admin' || userRole === 'admin';
 
   const [activeModuleId, setActiveModuleId] = useState<string>('company');
   const [selectedDepth, setSelectedDepth] = useState<ResearchDepthType>('Standard');
@@ -45,13 +45,11 @@ export const AccountDetailsScreen: React.FC = () => {
   // Modal forms states
   const [showStakeholderModal, setShowStakeholderModal] = useState(false);
   const [showOpportunityModal, setShowOpportunityModal] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
   const [showSignalsModal, setShowSignalsModal] = useState(false);
   const [selectedStakeholderId, setSelectedStakeholderId] = useState<string | null>(null);
 
   // New Stakeholder form state
   const [stkForm, setStkForm] = useState({
-    inputMethod: 'manual' as 'linkedin' | 'manual',
     firstName: '',
     lastName: '',
     title: '',
@@ -95,13 +93,12 @@ export const AccountDetailsScreen: React.FC = () => {
   const accountOpportunities = opportunities.filter(o => o.accountId === account.id);
   const accountDocuments = documents.filter(d => d.accountId === account.id);
   const accountActivities = activities.filter(a => a.accountId === account.id);
-  const accountEvidence = (evidence || []).filter(e => e.accountId === account.id);
   const research = getResearchForAccount(account.id);
 
   const handleExportPDF = () => {
     if (!account) return;
     const activeRes = orchestratedResearches[account.id];
-    exportCompanyResearchPDF(account, activeRes);
+    exportCompanyResearchPDF(account, activeRes, { hideTechnical: !isAdmin });
   };
 
   const handleSaveContact = async (shouldResearch: boolean) => {
@@ -127,7 +124,6 @@ export const AccountDetailsScreen: React.FC = () => {
 
     // Reset form
     setStkForm({
-      inputMethod: 'manual',
       firstName: '',
       lastName: '',
       title: '',
@@ -207,29 +203,14 @@ export const AccountDetailsScreen: React.FC = () => {
 
         {/* Header KPI Stats */}
         <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Refresh Signals & Notify Button */}
+          {/* Refresh Signals Button */}
           <button
             onClick={() => setShowSignalsModal(true)}
             className="px-3 py-2 text-xs font-bold text-[#091540] bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"
-            title={`Refresh buyer signals for ${account.name} and notify ${account.owner.split('(')[0].trim()} and leadership`}
+            title={`Refresh live signals for ${account.name} using Gemini Search`}
           >
             <Lucide.Radio className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
             <span>Refresh Signals</span>
-          </button>
-
-          {/* Share Account Button */}
-          <button
-            onClick={() => setShowShareModal(true)}
-            className="px-3.5 py-2 text-xs font-bold text-[#091540] bg-white border border-gray-200 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
-            title="Share account with team members"
-          >
-            <Lucide.Share2 className="w-3.5 h-3.5 text-[#2563FF]" />
-            <span>Share</span>
-            {account.sharedWith && account.sharedWith.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-blue-100 text-[#2563FF] font-black">
-                {account.sharedWith.length}
-              </span>
-            )}
           </button>
 
           {account.researchStatus === 'Completed' && (
@@ -306,7 +287,6 @@ export const AccountDetailsScreen: React.FC = () => {
           { key: 'workforce', label: 'Workforce', icon: 'MapPin' },
           { key: 'wellness', label: 'Health & Wellness', icon: 'HeartPulse' },
           { key: 'budget_hr', label: 'Budget & HR Org', icon: 'Wallet' },
-          { key: 'evidence', label: 'Evidence', icon: 'Library' },
           { key: 'documents', label: 'Documents', icon: 'FolderUp' },
           { key: 'stakeholders', label: 'Stakeholders', icon: 'Users2' },
           { key: 'opportunities', label: 'Opportunities', icon: 'TrendingUp' },
@@ -334,11 +314,6 @@ export const AccountDetailsScreen: React.FC = () => {
               {tab.key === 'documents' && accountDocuments.length > 0 && (
                 <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-gray-500'}`}>
                   {accountDocuments.length}
-                </span>
-              )}
-              {tab.key === 'evidence' && accountEvidence.length > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-gray-500'}`}>
-                  {accountEvidence.length}
                 </span>
               )}
             </button>
@@ -415,22 +390,26 @@ export const AccountDetailsScreen: React.FC = () => {
         {currentDetailSubTab === 'research' && (() => {
           const activeRes = orchestratedResearches[account.id];
           const activePipeline = activeRes?.pipeline;
-          const activeModule = activePipeline?.[activeModuleId];
-          const activeModuleData = activeRes?.data?.[activeModuleId as keyof typeof activeRes.data];
+          const safeModuleId = (!isAdmin && (activeModuleId === 'technology' || activeModuleId === 'maturity')) ? 'company' : activeModuleId;
+          const activeModule = activePipeline?.[safeModuleId];
+          const activeModuleData = activeRes?.data?.[safeModuleId as keyof typeof activeRes.data];
 
-          const PIPELINE_STEPS = [
+          const ALL_PIPELINE_STEPS = [
             { id: 'company', name: 'Company Discovery', icon: 'Globe', description: 'Analyzes corporate identity, sector, competitors, and core profile details.' },
             { id: 'business', name: 'Business Analysis', icon: 'Activity', description: 'Formulates a robust SWOT matrix and assesses strategic market positioning.' },
             { id: 'technology', name: 'Technology Detection', icon: 'Database', description: 'Identifies core infrastructure stacks, cloud hosts, and database systems.' },
             { id: 'news', name: 'News Analysis', icon: 'FileText', description: 'Filters press releases, earnings statements, and public corporate announcements.' },
-            { id: 'hiring', name: 'Hiring Analysis', icon: 'Briefcase', description: 'Tracks career board postings, demanded tech skills, and headcount growth.' },
-            { id: 'financial', name: 'Financial Analysis', icon: 'DollarSign', description: 'Calculates fiscal indicators, revenue growth trends, and IT budget metrics.' },
-            { id: 'strategic', name: 'Strategic Priorities', icon: 'Target', description: 'Maps immediate strategic plans, operational targets, and transformation roadmaps.' },
-            { id: 'signals', name: 'Buying Signals', icon: 'Zap', description: 'Detects active buyer indicators, compliance spikes, and budget openings.' },
+            { id: 'hiring', name: 'Hiring Analysis', icon: 'Briefcase', description: 'Tracks career board postings, demanded skills, and headcount growth.' },
+            { id: 'financial', name: 'Financial Analysis', icon: 'DollarSign', description: 'Calculates fiscal indicators, revenue growth trends, and budget metrics.' },
+            { id: 'strategic', name: 'Strategic Priorities', icon: 'Target', description: 'Maps immediate strategic plans, operational targets, and growth roadmaps.' },
+            { id: 'signals', name: 'Buying Signals', icon: 'Zap', description: 'Detects active buyer indicators, wellness spikes, and budget openings.' },
             { id: 'maturity', name: 'Digital Maturity', icon: 'Shield', description: 'Grades capability maturity in cloud, AI, databases, security, and developer processes.' },
             { id: 'opportunities', name: 'Opportunity Mapping', icon: 'TrendingUp', description: 'Constructs targeted proposals, workshops, and customer-specific discovery guides.' },
-            { id: 'executive', name: 'Executive Summary', icon: 'Bot', description: 'Consolidates all module findings into a single consulting recommendation.' },
+            { id: 'executive', name: 'Executive Summary', icon: 'Bot', description: 'Consolidates all module findings into a single strategic recommendation.' },
           ];
+          const PIPELINE_STEPS = isAdmin
+            ? ALL_PIPELINE_STEPS
+            : ALL_PIPELINE_STEPS.filter(s => s.id !== 'technology' && s.id !== 'maturity');
 
           if (account.researchStatus === 'Not Started') {
             return (
@@ -440,9 +419,13 @@ export const AccountDetailsScreen: React.FC = () => {
                 </div>
 
                 <div className="space-y-2">
-                  <h3 className="text-lg font-black text-[#091540]">Initialize AI Account Intelligence Pipeline</h3>
+                  <h3 className="text-lg font-black text-[#091540]">
+                    {isAdmin ? 'Initialize AI Account Intelligence Pipeline' : 'Launch Corporate Health & HR Research'}
+                  </h3>
                   <p className="text-xs text-gray-400 max-w-xl mx-auto leading-relaxed">
-                    This orchestrates 11 specialized AI research agents to crawler company filings, detect tech landscapes, parse news sentiment, and construct enterprise opportunity roadmaps.
+                    {isAdmin
+                      ? 'This orchestrates 11 specialized AI research agents to crawler company filings, detect tech landscapes, parse news sentiment, and construct enterprise opportunity roadmaps.'
+                      : 'Gathers workforce headcount, corporate wellness & health check-up programs, HR decision makers, and outreach opportunities for this company.'}
                   </p>
                 </div>
 
@@ -607,18 +590,19 @@ export const AccountDetailsScreen: React.FC = () => {
                         <button
                           key={step.id}
                           onClick={() => setActiveModuleId(step.id)}
-                          className={`w-full text-left p-2.5 rounded-lg border transition-all flex items-center justify-between gap-3 cursor-pointer ${isSelected
+                          title={step.name}
+                          className={`group w-full text-left p-2.5 rounded-lg border transition-all flex items-center justify-between gap-3 cursor-pointer ${isSelected
                             ? 'bg-slate-55 border-slate-300 text-slate-900 shadow-xs ring-1 ring-slate-150'
                             : 'bg-white border-transparent hover:bg-slate-50 text-gray-600'
                             }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="text-[10px] font-mono font-bold text-gray-400 w-4 block">0{idx + 1}</span>
-                            <div className={`p-1.5 rounded-md ${isSelected ? 'bg-[#091540] text-white' : 'bg-slate-100 text-gray-500'
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span className="text-[10px] font-mono font-bold text-gray-400 w-4 shrink-0 block">0{idx + 1}</span>
+                            <div className={`p-1.5 rounded-md shrink-0 ${isSelected ? 'bg-[#091540] text-white' : 'bg-slate-100 text-gray-500'
                               }`}>
                               {Icon && <Icon className="w-3.5 h-3.5" />}
                             </div>
-                            <span className="text-xs font-bold truncate leading-none">{step.name}</span>
+                            <span className="text-xs font-bold truncate group-hover:whitespace-normal group-hover:overflow-visible group-hover:wrap-break-word leading-snug">{step.name}</span>
                           </div>
                           {statusBadge}
                         </button>
@@ -1147,7 +1131,7 @@ export const AccountDetailsScreen: React.FC = () => {
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-slate-500">
-                                  Discovered signals automatically dispatch priority alerts to <span className="font-semibold text-slate-700">{account.owner.split('(')[0].trim()}</span> and Indus Health Plus leadership (<span className="font-semibold text-slate-700">shailesh.thakare@indushealthplus.com, shashaank.d@indushealthplus.com, balaji.hadole@indushealthplus.com, samarth.patki@indushealthplus.com</span>).
+                                  Refresh live signals using Gemini + Google Search to update this account with the latest public corporate health, hiring, and wellness developments.
                                 </p>
                               </div>
                               <button
@@ -1156,7 +1140,7 @@ export const AccountDetailsScreen: React.FC = () => {
                                 className="px-3.5 py-2 bg-[#091540] hover:bg-[#15276e] text-white text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
                               >
                                 <Lucide.RefreshCw className="w-3.5 h-3.5 text-amber-400" />
-                                <span>Refresh Signals & Notify</span>
+                                <span>Refresh Signals</span>
                               </button>
                             </div>
 
@@ -1187,11 +1171,31 @@ export const AccountDetailsScreen: React.FC = () => {
                                       {s.businessImpact}
                                     </div>
 
-                                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-gray-400">
+                                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold text-gray-400">
                                       <span>Urgency Index: {s.confidence}% Confident</span>
-                                      {s.evidence?.map((ev: any, i: number) => (
-                                        <span key={i}>Validated: {ev.source}</span>
-                                      ))}
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {s.evidence?.map((ev: any, i: number) => {
+                                          const sourceStr = String(ev?.source || '').trim();
+                                          const urlMatch = sourceStr.match(/https?:\/\/[^\s)]+/i);
+                                          const href = urlMatch
+                                            ? urlMatch[0]
+                                            : `https://www.google.com/search?q=${encodeURIComponent(`${account.name} ${sourceStr}`)}`;
+                                          const label = sourceStr.replace(/\s*\(https?:\/\/[^\s)]+\)/i, '').trim() || sourceStr;
+                                          return (
+                                            <a
+                                              key={i}
+                                              href={href}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-1 text-[#2563FF] hover:text-blue-800 hover:underline transition-colors"
+                                              title={`Open source: ${href}`}
+                                            >
+                                              <span>Validated: {label}</span>
+                                              <Lucide.ExternalLink className="w-3 h-3 shrink-0" />
+                                            </a>
+                                          );
+                                        })}
+                                      </div>
                                     </div>
                                   </div>
                                 ))}
@@ -1256,47 +1260,47 @@ export const AccountDetailsScreen: React.FC = () => {
                             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">High-Value Custom Service Proposals</span>
                             <div className="space-y-5">
                               {d.map((opp: any, idx: number) => (
-                                <div key={idx} className="p-6 border border-slate-200 bg-slate-50/30 rounded-xl hover:border-slate-350 transition-all space-y-4">
+                                <div key={idx} className="p-5 sm:p-6 border border-slate-200 bg-slate-50/30 rounded-xl hover:border-slate-350 transition-all space-y-4 overflow-hidden min-w-0">
 
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-150 pb-3">
-                                    <div>
-                                      <span className="text-[9px] font-mono font-bold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded">
+                                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-150 pb-3 min-w-0">
+                                    <div className="min-w-0 flex-1">
+                                      <span className="text-[9px] font-mono font-bold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded inline-block">
                                         Opportunity Proposal
                                       </span>
-                                      <h4 className="text-sm font-black text-gray-900 mt-1">{opp.opportunity}</h4>
+                                      <h4 className="text-sm font-black text-gray-900 mt-1.5 break-words">{opp.opportunity}</h4>
                                     </div>
-                                    <div className="text-left sm:text-right shrink-0">
+                                    <div className="text-left sm:text-right sm:max-w-[220px] min-w-0">
                                       <span className="text-[9px] uppercase font-bold text-gray-400 block font-mono">Commercial Value</span>
-                                      <span className="text-sm font-black text-emerald-600 font-mono">{opp.estimatedBusinessValue}</span>
+                                      <span className="text-sm font-black text-emerald-600 font-mono block break-words">{opp.estimatedBusinessValue}</span>
                                     </div>
                                   </div>
 
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div className="p-3.5 bg-white border border-slate-150 rounded-xl space-y-1">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+                                    <div className="p-3.5 bg-white border border-slate-150 rounded-xl space-y-1 min-w-0 overflow-hidden">
                                       <span className="text-[9px] font-bold uppercase text-gray-400 font-mono block">Recommended Offering</span>
-                                      <span className="font-black text-slate-800">{opp.recommendedOffering}</span>
+                                      <span className="font-black text-slate-800 block break-words leading-snug">{opp.recommendedOffering}</span>
                                     </div>
-                                    <div className="p-3.5 bg-white border border-slate-150 rounded-xl space-y-1">
+                                    <div className="p-3.5 bg-white border border-slate-150 rounded-xl space-y-1 min-w-0 overflow-hidden">
                                       <span className="text-[9px] font-bold uppercase text-gray-400 font-mono block">Indus Health Plus Accelerator</span>
-                                      <span className="font-black text-slate-800">{opp.suggestedAccelerator}</span>
+                                      <span className="font-black text-slate-800 block break-words leading-snug">{opp.suggestedAccelerator}</span>
                                     </div>
-                                    <div className="p-3.5 bg-white border border-slate-150 rounded-xl col-span-1 sm:col-span-2 space-y-1">
+                                    <div className="p-3.5 bg-white border border-slate-150 rounded-xl col-span-1 sm:col-span-2 space-y-1 min-w-0 overflow-hidden">
                                       <span className="text-[9px] font-bold uppercase text-gray-400 font-mono block">Syllabus Workshop Pilot</span>
-                                      <span className="font-semibold text-slate-700">{opp.suggestedWorkshop}</span>
+                                      <span className="font-semibold text-slate-700 block break-words leading-snug">{opp.suggestedWorkshop}</span>
                                     </div>
                                   </div>
 
                                   {/* DISCOVERY QUESTIONS BOX: Ultra important prompt requirement */}
-                                  <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-2.5">
+                                  <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-2.5 min-w-0 overflow-hidden">
                                     <h5 className="font-black text-[#091540] text-[10.5px] uppercase tracking-wider flex items-center gap-1.5">
-                                      <Lucide.HelpCircle className="w-4 h-4 text-blue-500" />
+                                      <Lucide.HelpCircle className="w-4 h-4 text-blue-500 shrink-0" />
                                       Suggested Executive Discovery Questions
                                     </h5>
                                     <ul className="space-y-2 text-[10.5px] text-gray-600 font-medium">
                                       {opp.suggestedDiscoveryQuestions?.map((q: string, i: number) => (
-                                        <li key={i} className="flex gap-2 items-start leading-relaxed p-2 bg-slate-50 border border-slate-100 rounded-lg">
+                                        <li key={i} className="flex gap-2 items-start leading-relaxed p-2 bg-slate-50 border border-slate-100 rounded-lg min-w-0">
                                           <span className="text-blue-500 font-black font-mono shrink-0">Q{i + 1}:</span>
-                                          <span className="font-bold">"{q}"</span>
+                                          <span className="font-bold min-w-0 break-words">"{q}"</span>
                                         </li>
                                       ))}
                                     </ul>
@@ -1320,15 +1324,17 @@ export const AccountDetailsScreen: React.FC = () => {
                               </p>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-2' : ''} gap-4`}>
                               <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl space-y-2">
                                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block border-b border-slate-150 pb-1.5">Core Business profile</span>
                                 <p className="text-gray-600 leading-relaxed font-semibold">{d.businessSummary}</p>
                               </div>
-                              <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl space-y-2">
-                                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block border-b border-slate-150 pb-1.5">Infrastructure Landscape</span>
-                                <p className="text-gray-600 leading-relaxed font-semibold">{d.technologySummary}</p>
-                              </div>
+                              {isAdmin && (
+                                <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl space-y-2">
+                                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block border-b border-slate-150 pb-1.5">Infrastructure Landscape</span>
+                                  <p className="text-gray-600 leading-relaxed font-semibold">{d.technologySummary}</p>
+                                </div>
+                              )}
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
@@ -1391,8 +1397,8 @@ export const AccountDetailsScreen: React.FC = () => {
 
                   </div>
 
-                  {/* Execution Log summary footer inside active module details */}
-                  {activeModule?.status === 'Completed' && (
+                  {/* Execution Log summary footer inside active module details (Admin only) */}
+                  {isAdmin && activeModule?.status === 'Completed' && (
                     <div className="mt-8 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-[10px] font-bold text-gray-400">
                       <div className="flex items-center gap-1.5">
                         <Lucide.Terminal className="w-3.5 h-3.5 text-slate-400" />
@@ -1863,11 +1869,6 @@ export const AccountDetailsScreen: React.FC = () => {
           );
         })()}
 
-        {/* ======================================================== EVIDENCE TAB */}
-        {currentDetailSubTab === 'evidence' && (
-          <EvidenceCollectionEngine account={account} />
-        )}
-
         {/* ======================================================== DOCUMENTS TAB */}
         {currentDetailSubTab === 'documents' && (
           <div className="bg-white border border-gray-100 shadow-sm rounded-xl p-6 sm:p-8 animate-fade-in">
@@ -1879,6 +1880,7 @@ export const AccountDetailsScreen: React.FC = () => {
               id="details-uploader"
               documents={accountDocuments}
               onUpload={(file) => uploadDocument(account.id, file)}
+              onDownload={downloadDocument}
               onDelete={deleteDocument}
             />
           </div>
@@ -2182,8 +2184,8 @@ Workforce Scale: ${headcountStr}
                           key={com.key}
                           onClick={() => setActiveCommTab(com.key)}
                           className={`p-4 border rounded-xl cursor-pointer shadow-xs transition-all flex items-start gap-3 ${isSelected
-                              ? 'bg-[#091540] text-white border-[#091540]'
-                              : 'bg-white hover:bg-slate-50 border-gray-100 hover:border-blue-200'
+                            ? 'bg-[#091540] text-white border-[#091540]'
+                            : 'bg-white hover:bg-slate-50 border-gray-100 hover:border-blue-200'
                             }`}
                         >
                           <div className={`p-2 rounded-lg ${isSelected ? 'bg-white/10 text-white' : 'bg-blue-50 text-blue-600'}`}>
@@ -2263,198 +2265,99 @@ Workforce Scale: ${headcountStr}
               </button>
             </div>
 
-            {/* Input Method Toggle */}
-            <div className="p-6 pb-2">
-              <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200/50">
-                <button
-                  type="button"
-                  onClick={() => setStkForm(prev => ({ ...prev, inputMethod: 'linkedin' }))}
-                  className={`flex-1 py-1.5 text-center rounded-lg text-xs font-bold transition-all ${stkForm.inputMethod === 'linkedin'
-                    ? 'bg-white text-[#091540] shadow-2xs border border-gray-200/40'
-                    : 'text-gray-500 hover:text-gray-800'
-                    }`}
-                >
-                  Method 1: LinkedIn URL Analysis
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStkForm(prev => ({ ...prev, inputMethod: 'manual' }))}
-                  className={`flex-1 py-1.5 text-center rounded-lg text-xs font-bold transition-all ${stkForm.inputMethod === 'manual'
-                    ? 'bg-white text-[#091540] shadow-2xs border border-gray-200/40'
-                    : 'text-gray-500 hover:text-gray-800'
-                    }`}
-                >
-                  Method 2: Manual Entry
-                </button>
-              </div>
-            </div>
-
-            <div className="p-6 pt-0 space-y-4 max-h-[480px] overflow-y-auto">
-              {stkForm.inputMethod === 'linkedin' ? (
-                <div className="space-y-4 animate-fade-in">
-                  {/* LinkedIn URL */}
+            <div className="p-6 pt-5 space-y-4 max-h-[480px] overflow-y-auto">
+              <div className="space-y-4 animate-fade-in">
+                {/* Name Grid */}
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">LinkedIn Profile URL *</label>
-                    <input
-                      type="url"
-                      placeholder="e.g. https://linkedin.com/in/satyanadella"
-                      required
-                      value={stkForm.linkedIn}
-                      onChange={(e) => setStkForm(prev => ({ ...prev, linkedIn: e.target.value }))}
-                      className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                    />
-                  </div>
-
-                  {/* Name fields for basic parsing fallback */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">First Name *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Satya"
-                        required
-                        value={stkForm.firstName}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, firstName: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Last Name *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Nadella"
-                        required
-                        value={stkForm.lastName}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, lastName: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Title & Department */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Job Title *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Chief Executive Officer"
-                        required
-                        value={stkForm.title}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, title: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Department</label>
-                      <select
-                        value={stkForm.department}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, department: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-semibold text-gray-600"
-                      >
-                        <option value="Executive Office">Executive Office (C-Suite)</option>
-                        <option value="IT & Engineering">IT & Engineering</option>
-                        <option value="Sales & Business Dev">Sales & Business Dev</option>
-                        <option value="Product & Design">Product & Design</option>
-                        <option value="Finance & Procurement">Finance & Procurement</option>
-                        <option value="Human Resources">Human Resources</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4 animate-fade-in">
-                  {/* Name Grid */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">First Name *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Satya"
-                        required
-                        value={stkForm.firstName}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, firstName: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Last Name *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Nadella"
-                        required
-                        value={stkForm.lastName}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, lastName: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Title & Email */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Job Title *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Director of Infrastructure"
-                        required
-                        value={stkForm.title}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, title: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Email Address</label>
-                      <input
-                        type="email"
-                        placeholder="e.g. satya@microsoft.com"
-                        value={stkForm.email}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, email: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Department & Company */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Department</label>
-                      <select
-                        value={stkForm.department}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, department: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-semibold text-gray-600"
-                      >
-                        <option value="Executive Office">Executive Office (C-Suite)</option>
-                        <option value="IT & Engineering">IT & Engineering</option>
-                        <option value="Sales & Business Dev">Sales & Business Dev</option>
-                        <option value="Product & Design">Product & Design</option>
-                        <option value="Finance & Procurement">Finance & Procurement</option>
-                        <option value="Human Resources">Human Resources</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Company</label>
-                      <input
-                        type="text"
-                        value={stkForm.company}
-                        onChange={(e) => setStkForm(prev => ({ ...prev, company: e.target.value }))}
-                        className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-semibold text-gray-600 bg-gray-50"
-                      />
-                    </div>
-                  </div>
-
-                  {/* LinkedIn URL */}
-                  <div>
-                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">LinkedIn URL</label>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">First Name *</label>
                     <input
                       type="text"
-                      placeholder="e.g. https://linkedin.com/in/username"
-                      value={stkForm.linkedIn}
-                      onChange={(e) => setStkForm(prev => ({ ...prev, linkedIn: e.target.value }))}
+                      placeholder="e.g. Satya"
+                      required
+                      value={stkForm.firstName}
+                      onChange={(e) => setStkForm(prev => ({ ...prev, firstName: e.target.value }))}
+                      className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Last Name *</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Nadella"
+                      required
+                      value={stkForm.lastName}
+                      onChange={(e) => setStkForm(prev => ({ ...prev, lastName: e.target.value }))}
                       className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
                     />
                   </div>
                 </div>
-              )}
+
+                {/* Title & Email */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Job Title *</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Director of Infrastructure"
+                      required
+                      value={stkForm.title}
+                      onChange={(e) => setStkForm(prev => ({ ...prev, title: e.target.value }))}
+                      className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      placeholder="e.g. satya@microsoft.com"
+                      value={stkForm.email}
+                      onChange={(e) => setStkForm(prev => ({ ...prev, email: e.target.value }))}
+                      className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
+                    />
+                  </div>
+                </div>
+
+                {/* Department & Company */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Department</label>
+                    <select
+                      value={stkForm.department}
+                      onChange={(e) => setStkForm(prev => ({ ...prev, department: e.target.value }))}
+                      className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-semibold text-gray-600"
+                    >
+                      <option value="Executive Office">Executive Office (C-Suite)</option>
+                      <option value="IT & Engineering">IT & Engineering</option>
+                      <option value="Sales & Business Dev">Sales & Business Dev</option>
+                      <option value="Product & Design">Product & Design</option>
+                      <option value="Finance & Procurement">Finance & Procurement</option>
+                      <option value="Human Resources">Human Resources</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">Company</label>
+                    <input
+                      type="text"
+                      value={stkForm.company}
+                      onChange={(e) => setStkForm(prev => ({ ...prev, company: e.target.value }))}
+                      className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-semibold text-gray-600 bg-gray-50"
+                    />
+                  </div>
+                </div>
+
+                {/* LinkedIn URL */}
+                <div>
+                  <label className="text-[10px] uppercase font-bold tracking-wider text-gray-400 block mb-1">LinkedIn URL</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. https://linkedin.com/in/username"
+                    value={stkForm.linkedIn}
+                    onChange={(e) => setStkForm(prev => ({ ...prev, linkedIn: e.target.value }))}
+                    className="w-full px-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-[#091540] outline-hidden font-medium text-gray-800"
+                  />
+                </div>
+              </div>
 
               {/* Role, Influence, Status */}
               <div className="grid grid-cols-3 gap-3 border-t border-gray-100 pt-4">
@@ -2651,14 +2554,7 @@ Workforce Scale: ${headcountStr}
         </div>
       )}
 
-      {/* Share Account Modal */}
-      <ShareAccountModal
-        account={account}
-        isOpen={showShareModal}
-        onClose={() => setShowShareModal(false)}
-      />
-
-      {/* Signals Refresh & Notification Modal */}
+      {/* Signals Refresh Modal */}
       <SignalsRefreshModal
         isOpen={showSignalsModal}
         onClose={() => setShowSignalsModal(false)}

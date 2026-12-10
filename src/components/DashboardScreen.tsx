@@ -14,7 +14,8 @@ import { SignalsRefreshModal } from './SignalsRefreshModal';
 import * as Lucide from 'lucide-react';
 
 export const DashboardScreen: React.FC = () => {
-  const { accounts, activities, navigate } = useApp();
+  const { accounts, activities, navigate, userRole } = useApp();
+  const isAdmin = userRole === 'super_admin' || userRole === 'admin';
   const [showSignalsModal, setShowSignalsModal] = useState(false);
 
   // Metrics calculations
@@ -28,12 +29,7 @@ export const DashboardScreen: React.FC = () => {
     .sort((a, b) => b.opportunityScore - a.opportunityScore)
     .slice(0, 4);
 
-  const upcomingTasks = [
-    { id: 't_1', title: 'Schedule Discovery Workshop', company: 'Pfizer Inc.', priority: 'High', due: 'Today' },
-    { id: 't_2', title: 'Draft Custom AI Alignment Pitch', company: 'Nike, Inc.', priority: 'High', due: 'Tomorrow' },
-    { id: 't_3', title: 'Upload Q3 Earnings Deck', company: 'Target Corporation', priority: 'Medium', due: 'In 2 days' },
-    { id: 't_4', title: 'Verify LinkedIn Stakeholder Mapping', company: 'Intel Corporation', priority: 'Medium', due: 'In 3 days' }
-  ];
+  const heatmapAccounts = [...accounts].sort((a, b) => b.opportunityScore - a.opportunityScore);
 
   return (
     <div id="dashboard-screen-root" className="space-y-8 animate-fade-in">
@@ -42,17 +38,19 @@ export const DashboardScreen: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#091540] sm:text-3xl">Executive Dashboard</h1>
           <p className="mt-1.5 text-sm text-gray-500">
-            Real-time Account Based Marketing (ABM) research and client alignment index.
+            {isAdmin
+              ? 'Real-time Account Based Marketing (ABM) research and client alignment index.'
+              : 'Corporate Health & Wellness account intelligence, HR insights, and outreach readiness.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setShowSignalsModal(true)}
             className="inline-flex items-center justify-center px-3.5 py-2 text-xs font-bold text-[#091540] bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg shadow-2xs transition-all duration-200 cursor-pointer gap-1.5"
-            title="Refresh all accounts for new market signals and notify respective account owners and leadership"
+            title="Refresh all accounts with the latest signals using Gemini Search"
           >
             <Lucide.Radio className="w-4 h-4 text-amber-600 animate-pulse" />
-            <span>Refresh Signals & Notify</span>
+            <span>Refresh Signals</span>
           </button>
           <button
             onClick={() => navigate('accounts', null, 'overview', true)}
@@ -71,7 +69,6 @@ export const DashboardScreen: React.FC = () => {
           title="Total Target Accounts"
           value={totalAccounts}
           iconName="Building2"
-          change={{ value: '12%', isPositive: true }}
           onClick={() => navigate('accounts')}
           colorClass="text-[#091540] bg-slate-50"
         />
@@ -80,7 +77,6 @@ export const DashboardScreen: React.FC = () => {
           title="Research Completed"
           value={researchCompleted}
           iconName="Cpu"
-          change={{ value: '18%', isPositive: true }}
           onClick={() => navigate('accounts')}
           colorClass="text-emerald-700 bg-emerald-50"
         />
@@ -97,7 +93,6 @@ export const DashboardScreen: React.FC = () => {
           title="High Opportunity"
           value={highOpportunity}
           iconName="TrendingUp"
-          change={{ value: '5%', isPositive: true }}
           onClick={() => navigate('accounts')}
           colorClass="text-indigo-600 bg-indigo-50"
         />
@@ -157,44 +152,44 @@ export const DashboardScreen: React.FC = () => {
               {/* Dynamic Interactive Heatmap Matrix */}
               <div className="pt-4 mt-4 border-t border-slate-50">
                 <div className="flex items-center justify-between mb-2.5">
-                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Account suitability Map</span>
-                  <span className="text-[9px] font-bold text-[#2563FF] bg-blue-50/80 px-2 py-0.5 rounded-full">Interactive benchmark</span>
+                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Account Suitability Map</span>
+                  <span className="text-[9px] font-bold text-[#2563FF] bg-blue-50/80 px-2 py-0.5 rounded-full">
+                    {heatmapAccounts.length} Live {heatmapAccounts.length === 1 ? 'Account' : 'Accounts'}
+                  </span>
                 </div>
-                <div className="grid grid-cols-12 gap-1.5">
-                  {accounts.map((acc) => {
-                    const opacity = Math.max(0.2, acc.opportunityScore / 100);
-                    return (
-                      <div
-                        key={`cell-${acc.id}`}
-                        onClick={() => navigate('accounts', acc.id, 'overview')}
-                        className="aspect-square rounded-md bg-[#2563FF] transition-all duration-300 hover:scale-115 hover:shadow-md cursor-pointer relative group"
-                        style={{ opacity }}
-                      >
-                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block z-50 bg-[#091540] text-white text-[9px] font-bold px-2.5 py-1 rounded-lg shadow-lg whitespace-nowrap">
-                          {acc.name} ({acc.opportunityScore}%)
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {Array.from({ length: Math.max(12, 36 - accounts.length) }).map((_, i) => {
-                    const mockScore = Math.floor(Math.random() * 45) + 15;
-                    const opacity = mockScore / 100;
-                    return (
-                      <div
-                        key={`filler-${i}`}
-                        className="aspect-square rounded-md bg-slate-200/80 transition-all duration-300 hover:scale-115 hover:bg-[#2563FF]/30 relative group cursor-help"
-                        style={{ opacity }}
-                      >
-                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block z-50 bg-[#091540] text-white text-[9px] font-bold px-2 py-1 rounded-lg shadow-lg whitespace-nowrap">
-                          System Index Bench: {mockScore}%
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                {heatmapAccounts.length > 0 ? (
+                  <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5">
+                    {heatmapAccounts.map((acc) => {
+                      const colorClass =
+                        acc.opportunityScore >= 80
+                          ? 'bg-green-500'
+                          : acc.opportunityScore >= 50
+                            ? 'bg-[#2563FF]'
+                            : 'bg-yellow-400';
+                      return (
+                        <button
+                          key={`cell-${acc.id}`}
+                          type="button"
+                          onClick={() => navigate('accounts', acc.id, 'overview')}
+                          title={`${acc.name} — ${acc.opportunityScore}%`}
+                          className={`aspect-square rounded-md ${colorClass} transition-all duration-300 hover:scale-110 hover:shadow-md cursor-pointer relative group`}
+                        >
+                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block z-50 bg-[#091540] text-white text-[9px] font-bold px-2.5 py-1 rounded-lg shadow-lg whitespace-nowrap pointer-events-none">
+                            {acc.name} ({acc.opportunityScore}%)
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="py-5 text-center text-xs text-gray-400 font-medium bg-gray-50/70 rounded-xl border border-dashed border-gray-200">
+                    No accounts added yet
+                  </div>
+                )}
                 <div className="flex justify-between mt-2 text-[9px] text-gray-400 font-bold uppercase tracking-wider font-mono">
-                  <span>Cold Suitability</span>
-                  <span>AI Acceleration Horizon</span>
+                  <span>Yellow: &lt;50%</span>
+                  <span>Blue: 50–79%</span>
+                  <span>Green: 80%+ High Fit</span>
                 </div>
               </div>
             </div>
@@ -299,67 +294,21 @@ export const DashboardScreen: React.FC = () => {
           </SectionCard>
         </div>
 
-        {/* BLOCK 3: System Operations Log / Activities Timeline (lg:col-span-7) */}
-        <div className="lg:col-span-7 flex flex-col h-full">
+        {/* BLOCK 3: System Operations Log / Activities Timeline (lg:col-span-12) */}
+        <div className="lg:col-span-12 flex flex-col h-full">
           <SectionCard
             id="dashboard-activities"
             title="System Operations Log"
-            subtitle="Chronological feed of co-innovation outputs and research agent updates."
+            subtitle="Chronological feed of account additions, research completions, and document activity."
             className="flex-1 flex flex-col justify-between"
           >
             <div className="max-h-[350px] overflow-y-auto pr-2 custom-scrollbar">
               <Timeline
                 id="dash-timeline"
                 activities={activities}
-                maxItems={6}
+                maxItems={8}
                 onAccountClick={(accId) => navigate('accounts', accId, 'overview')}
               />
-            </div>
-          </SectionCard>
-        </div>
-
-        {/* BLOCK 4: Schedules & Objectives Checklist (lg:col-span-5) */}
-        <div className="lg:col-span-5 flex flex-col h-full">
-          <SectionCard
-            id="dashboard-tasks"
-            title="Schedules & Objectives"
-            subtitle="Active action items assigned by enterprise strategy rules."
-            className="flex-1 flex flex-col justify-between"
-          >
-            <div className="space-y-3">
-              {upcomingTasks.map((task) => (
-                <div
-                  key={task.id}
-                  className="p-3 bg-slate-50/70 border border-slate-100 rounded-2xl hover:border-[#2563FF]/20 hover:bg-white transition-all duration-200 flex items-start gap-3 shadow-xs"
-                >
-                  <button
-                    onClick={() => alert(`Task marked completed: ${task.title}`)}
-                    className="mt-0.5 w-4 h-4 rounded border border-slate-300 hover:border-[#2563FF] hover:bg-[#2563FF]/10 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                    title="Mark task completed"
-                  >
-                    <div className="w-1.5 h-1.5 rounded bg-transparent group-hover:bg-[#2563FF]" />
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <h5 className="text-xs font-bold text-gray-900 leading-tight truncate">
-                      {task.title}
-                    </h5>
-                    <p className="text-[10px] text-gray-400 mt-0.5 font-medium">
-                      Account: <span className="font-semibold text-gray-600">{task.company}</span>
-                    </p>
-                    <div className="flex items-center gap-2 mt-2">
-                      <span className="inline-flex items-center px-2 py-0.2 rounded text-[9px] font-bold bg-white border border-slate-150 text-gray-400 font-mono">
-                        {task.due}
-                      </span>
-                      <span className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold border font-mono ${task.priority === 'High'
-                          ? 'bg-rose-50 text-rose-600 border-rose-100'
-                          : 'bg-amber-50 text-amber-600 border-amber-100'
-                        }`}>
-                        {task.priority}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
             </div>
           </SectionCard>
         </div>
