@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { StatusBadge } from './StatusBadge';
 import { ProgressBar } from './ProgressBar';
@@ -41,6 +41,42 @@ export const AccountDetailsScreen: React.FC = () => {
 
   // Find the selected account
   const account = accounts.find(a => a.id === selectedAccountId);
+
+  // Progressive synthesis bar (~30s ramp up to 95%, then 100% on completion)
+  const [synthesisProgress, setSynthesisProgress] = useState(0);
+  const [showCompletedBar, setShowCompletedBar] = useState(false);
+  const prevStatusRef = useRef<string | undefined>(account?.researchStatus);
+
+  useEffect(() => {
+    const status = account?.researchStatus;
+    const prevStatus = prevStatusRef.current;
+    prevStatusRef.current = status;
+
+    if (status === 'In Progress') {
+      setShowCompletedBar(false);
+      const startedAt = Date.now();
+      setSynthesisProgress(5);
+      const timer = setInterval(() => {
+        const elapsed = Date.now() - startedAt;
+        // Ease smoothly toward 95% over ~30s and hold at 95% until backend finishes
+        const pct = Math.min(95, Math.round(5 + 90 * (1 - Math.exp(-elapsed / 11000))));
+        setSynthesisProgress(pct);
+      }, 400);
+      return () => clearInterval(timer);
+    }
+
+    if (prevStatus === 'In Progress' && status === 'Completed') {
+      setSynthesisProgress(100);
+      setShowCompletedBar(true);
+      const hideTimer = setTimeout(() => {
+        setShowCompletedBar(false);
+      }, 900);
+      return () => clearTimeout(hideTimer);
+    }
+
+    setShowCompletedBar(false);
+    setSynthesisProgress(0);
+  }, [account?.id, account?.researchStatus]);
 
   // Modal forms states
   const [showStakeholderModal, setShowStakeholderModal] = useState(false);
@@ -259,22 +295,50 @@ export const AccountDetailsScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Compile Progress Overlay */}
-      {account.researchStatus === 'In Progress' && (
-        <div className="p-4 bg-amber-50/75 border border-amber-200 rounded-xl flex items-center justify-between gap-4 animate-pulse">
-          <div className="flex items-center gap-3 min-w-0">
-            <Lucide.Bot className="w-5 h-5 text-amber-500 shrink-0" />
-            <div>
-              <p className="text-xs font-bold text-amber-800">Background Synthesis Underway</p>
-              <p className="text-[10px] text-amber-600 mt-0.5">
-                Our autonomous research crawler is querying company filings, mapping technologies, and synthesizing opportunities. Complete compilation takes ~3.5 seconds.
-              </p>
+      {/* Compile Progress Bar */}
+      {(account.researchStatus === 'In Progress' || showCompletedBar) && (
+        <div className="p-5 bg-white border border-blue-100 shadow-xs rounded-xl space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`p-2 rounded-lg border shrink-0 ${
+                synthesisProgress >= 100
+                  ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                  : 'bg-blue-50 text-[#2563FF] border-blue-100'
+              }`}>
+                {synthesisProgress >= 100 ? (
+                  <Lucide.CheckCircle2 className="w-4 h-4" />
+                ) : (
+                  <Lucide.Loader2 className="w-4 h-4 animate-spin" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#091540]">
+                  {synthesisProgress >= 100
+                    ? 'Research & Intelligence Synthesis Complete'
+                    : 'Research & Intelligence Synthesis in Progress'}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Gathering public corporate, workforce, HR, and employee wellness intelligence for {account.name}.
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="text-right shrink-0">
-            <span className="text-[10px] font-mono font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-              PENDING DATA
+            <span className={`text-xs font-mono font-bold px-2.5 py-1 rounded-md shrink-0 border ${
+              synthesisProgress >= 100
+                ? 'text-emerald-700 bg-emerald-50 border-emerald-100'
+                : 'text-[#2563FF] bg-blue-50 border-blue-100'
+            }`}>
+              {synthesisProgress}%
             </span>
+          </div>
+          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ease-out ${
+                synthesisProgress >= 100
+                  ? 'bg-emerald-500'
+                  : 'bg-gradient-to-r from-[#091540] to-[#2563FF]'
+              }`}
+              style={{ width: `${synthesisProgress}%` }}
+            />
           </div>
         </div>
       )}
@@ -602,7 +666,7 @@ export const AccountDetailsScreen: React.FC = () => {
                               }`}>
                               {Icon && <Icon className="w-3.5 h-3.5" />}
                             </div>
-                            <span className="text-xs font-bold truncate group-hover:whitespace-normal group-hover:overflow-visible group-hover:wrap-break-word leading-snug">{step.name}</span>
+                            <span className="text-xs font-bold truncate leading-snug">{step.name}</span>
                           </div>
                           {statusBadge}
                         </button>
